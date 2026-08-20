@@ -39,9 +39,14 @@ func NewRouter(d RouterDeps) *gin.Engine {
 	r.GET("/", func(c *gin.Context) {
 		c.File("./web/index.html")
 	})
-	// WebSocket（公开，但通常前端带 token；这里简单放行）
-	r.GET("/ws", func(c *gin.Context) {
-		d.Hub.ServeWS(c.Writer, c.Request, "")
+	// WebSocket 使用同一登录会话鉴权，连接归属由令牌中的组织决定。
+	r.GET("/ws", middleware.JWTAuth(d.JWT), func(c *gin.Context) {
+		p, ok := middleware.CurrentUser(c)
+		if !ok {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		d.Hub.ServeWS(c.Writer, c.Request, p.OrgID)
 	})
 
 	api := r.Group("/api/v1")

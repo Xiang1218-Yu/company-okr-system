@@ -22,17 +22,22 @@ const (
 // JWTAuth JWT 鉴权中间件。校验 Authorization: Bearer <token>。
 func JWTAuth(jwt service.JWTIssuer) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		auth := c.GetHeader("Authorization")
-		if auth == "" {
+		token := ""
+		if auth := c.GetHeader("Authorization"); auth != "" {
+			parts := strings.SplitN(auth, " ", 2)
+			if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token format"})
+				return
+			}
+			token = parts[1]
+		} else if cookie, err := c.Request.Cookie("okr_session"); err == nil {
+			token = cookie.Value
+		}
+		if token == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing token"})
 			return
 		}
-		parts := strings.SplitN(auth, " ", 2)
-		if len(parts) != 2 || !strings.EqualFold(parts[0], "bearer") {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token format"})
-			return
-		}
-		p, err := jwt.Parse(parts[1])
+		p, err := jwt.Parse(token)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
 			return

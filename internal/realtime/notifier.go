@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"company-okr-system/internal/service"
+	"company-okr-system/internal/tenantctx"
 )
 
 // WSNotifier 实现 service.Notifier，通过 WebSocket Hub 推送实时事件。
@@ -14,8 +15,17 @@ type WSNotifier struct {
 
 func NewNotifier(hub *Hub) *WSNotifier { return &WSNotifier{hub: hub} }
 
+func (n *WSNotifier) publish(ctx context.Context, event Event) {
+	orgID, ok := tenantctx.OrgFrom(ctx)
+	if !ok {
+		return
+	}
+	event.OrgID = orgID
+	n.hub.Publish(event)
+}
+
 func (n *WSNotifier) NotifyKRUpdate(ctx context.Context, krID string, value float64) {
-	n.hub.Publish(Event{
+	n.publish(ctx, Event{
 		Type:      "kr_update",
 		RefID:     krID,
 		Value:     value,
@@ -25,7 +35,7 @@ func (n *WSNotifier) NotifyKRUpdate(ctx context.Context, krID string, value floa
 
 // NotifyComment 推送评论事件。actorUserID 为评论作者，mentionedUserID 为被 @ 提及者（空表示无定向提及）。
 func (n *WSNotifier) NotifyComment(ctx context.Context, targetType, targetID, actorUserID, mentionedUserID, content string) {
-	n.hub.Publish(Event{
+	n.publish(ctx, Event{
 		Type:        "comment",
 		RefID:       targetID,
 		ActorID:     actorUserID,
@@ -37,7 +47,7 @@ func (n *WSNotifier) NotifyComment(ctx context.Context, targetType, targetID, ac
 
 // NotifyLike 推送点赞事件。
 func (n *WSNotifier) NotifyLike(ctx context.Context, targetType, targetID, actorUserID string) {
-	n.hub.Publish(Event{
+	n.publish(ctx, Event{
 		Type:      "like",
 		RefID:     targetID,
 		ActorID:   actorUserID,
@@ -47,7 +57,7 @@ func (n *WSNotifier) NotifyLike(ctx context.Context, targetType, targetID, actor
 
 // SendWeeklySummary 推送周报汇总事件（summary 携带聚合文本；邮件由 scheduler 触发）。
 func (n *WSNotifier) SendWeeklySummary(ctx context.Context, summary string) {
-	n.hub.Publish(Event{
+	n.publish(ctx, Event{
 		Type:      "weekly_summary",
 		Summary:   summary,
 		Timestamp: time.Now(),

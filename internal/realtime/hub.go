@@ -63,12 +63,19 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 			h.mu.Unlock()
 		case ev := <-h.broadcast:
+			if ev.OrgID == "" {
+				h.log.Warn("dropping realtime event without organization")
+				continue
+			}
 			data, err := json.Marshal(ev)
 			if err != nil {
 				continue
 			}
 			h.mu.RLock()
 			for c := range h.clients {
+				if c.orgID != ev.OrgID {
+					continue
+				}
 				select {
 				case c.send <- data:
 				default:

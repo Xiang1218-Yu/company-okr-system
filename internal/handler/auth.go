@@ -37,6 +37,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	setSessionCookie(c, token)
 	created(c, gin.H{"user": u, "token": token})
 }
 
@@ -56,7 +57,13 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	setSessionCookie(c, token)
 	ok(c, gin.H{"user": u, "token": token})
+}
+
+func setSessionCookie(c *gin.Context, token string) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie("okr_session", token, 0, "/", "", false, true)
 }
 
 // Me 返回当前登录用户资料。
