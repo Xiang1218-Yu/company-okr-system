@@ -13,7 +13,8 @@ import (
 
 // Event 推送给前端的事件结构。
 type Event struct {
-	Type        string    `json:"type"`             // kr_update / comment / like / activity / weekly_summary
+	OrgID       string    `json:"-"`
+	Type        string    `json:"type"` // kr_update / comment / like / activity / weekly_summary
 	RefID       string    `json:"ref_id"`
 	Value       float64   `json:"value,omitempty"`
 	ActorID     string    `json:"actor_id,omitempty"`
@@ -24,9 +25,9 @@ type Event struct {
 
 // Hub 管理所有 WebSocket 客户端连接，广播事件。单一职责：连接管理与广播。
 type Hub struct {
-	log     *zap.Logger
-	mu      sync.RWMutex
-	clients map[*Client]struct{}
+	log        *zap.Logger
+	mu         sync.RWMutex
+	clients    map[*Client]struct{}
 	register   chan *Client
 	unregister chan *Client
 	broadcast  chan Event
@@ -94,9 +95,10 @@ func (h *Hub) count() int {
 
 // Client 单个 WebSocket 连接。
 type Client struct {
-	hub  *Hub
-	conn *websocket.Conn
-	send chan []byte
+	hub   *Hub
+	conn  *websocket.Conn
+	orgID string
+	send  chan []byte
 }
 
 const (
@@ -114,13 +116,13 @@ var upgrader = websocket.Upgrader{
 }
 
 // ServeWS 处理 WebSocket 升级请求。
-func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
+func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request, orgID string) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		h.log.Warn("ws upgrade failed", zap.Error(err))
 		return
 	}
-	c := &Client{hub: h, conn: conn, send: make(chan []byte, bufSize)}
+	c := &Client{hub: h, conn: conn, orgID: orgID, send: make(chan []byte, bufSize)}
 	h.register <- c
 
 	go c.writePump()

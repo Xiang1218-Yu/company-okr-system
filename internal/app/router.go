@@ -41,7 +41,7 @@ func NewRouter(d RouterDeps) *gin.Engine {
 	})
 	// WebSocket（公开，但通常前端带 token；这里简单放行）
 	r.GET("/ws", func(c *gin.Context) {
-		d.Hub.ServeWS(c.Writer, c.Request)
+		d.Hub.ServeWS(c.Writer, c.Request, "")
 	})
 
 	api := r.Group("/api/v1")
