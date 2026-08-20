@@ -179,9 +179,15 @@ func (s *KeyResultService) UpdateProgress(ctx context.Context, id string, in Pro
 	return kr, nil
 }
 
-// BatchUpdate 批量更新多个 KR 进度（事务保证一致性）。
-// 与单条 UpdateProgress 保持一致：权限预校验（事务外）、事务提交后重算各父目标进度、
-// 汇总审计、逐条推送通知。
+// BatchUpdate 批量更新多个 KR 进度。
+// 原子性约束：同一批 KR 的当前值、更新历史、受影响目标及其所有上级目标的聚合进度，
+// 必须在同一个事务内一起成功；任一步失败则整体回滚，不留下可见的部分结果。
+//
+// 流程：
+//  1. 事务外预校验：取每个 KR 及其父目标，逐个判权限，收集受影响 objective_id 去重。
+//  2. 事务内：更新进度 + 写历史，随后递归重算各受影响目标及其上级目标的聚合进度。
+//     任一步出错，事务回滚，KR 值/历史/聚合进度均不落地。
+//  3. 事务提交后：汇总审计 + 逐条推送通知（副作用，与持久化一致性无关，放最后）。
 func (s *KeyResultService) BatchUpdate(ctx context.Context, updates map[string]ProgressUpdate, actorUserID string) error {
 	// 1) 事务外预校验：取每个 KR 及其父目标，逐个判权限，收集受影响 objective_id 去重。
 	affected := make(map[string]struct{}, len(updates))
@@ -199,7 +205,7 @@ func (s *KeyResultService) BatchUpdate(ctx context.Context, updates map[string]P
 		}
 		affected[kr.ObjectiveID] = struct{}{}
 	}
-	// 2) 事务内更新进度 + 写历史。
+	// 2) 事务内：更新进度 + 写历史 + 重算聚合进度（含向上递归）。任一步失败整体回滚。
 	if err := s.repo.WithinTx(ctx, func(r repository.Repository) error {
 		for krID, up := range updates {
 			kr, err := r.GetKeyResult(ctx, krID)
@@ -216,17 +222,19 @@ func (s *KeyResultService) BatchUpdate(ctx context.Context, updates map[string]P
 				Value: up.Value, Note: up.Note, CreatedAt: time.Now(),
 			})
 		}
+		// 重算受影响目标及其所有上级目标的聚合进度。父目标可能被多条 KR 共享，
+		// 用 done 去重避免对同一目标重复重算。
+		done := make(map[string]struct{}, len(affected))
+		for objID := range affected {
+			if err := reaggregateProgress(ctx, r, objID, done); err != nil {
+				return err
+			}
+		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	// 3) 事务提交后：重算各受影响父目标进度（递归向上）。
-	for objID := range affected {
-		if err := s.reaggregate(ctx, objID); err != nil {
-			return err
-		}
-	}
-	// 4) 汇总审计 + 逐条推送通知。
+	// 3) 事务提交后：汇总审计 + 逐条推送通知（仅副作用，失败不影响一致性）。
 	s.audit.Record(ctx, actorUserID, "batch_update", "key_result", "", fmt.Sprintf("%d krs", len(updates)))
 	for krID, up := range updates {
 		s.notifier.NotifyKRUpdate(ctx, krID, up.Value)
@@ -316,9 +324,22 @@ func (s *KeyResultService) ListByObjective(ctx context.Context, objectiveID stri
 	return s.repo.ListByObjective(ctx, objectiveID)
 }
 
-// reaggregate 重算父目标进度。
+// reaggregate 重算父目标进度（向上递归），作用于默认 repository（非事务场景）。
 func (s *KeyResultService) reaggregate(ctx context.Context, objectiveID string) error {
-	krs, err := s.repo.ListByObjective(ctx, objectiveID)
+	return reaggregateProgress(ctx, s.repo, objectiveID, nil)
+}
+
+// reaggregateProgress 重算目标进度并向上递归到顶级目标，所有读写都经 repo 完成。
+// 传入事务化 repo 时，聚合随事务一起提交/回滚；done 用于跨目标去重（同一父目标被多条
+// KR 共享时只重算一次）。重算用 KR 权重加权，无 KR 返回 0。
+func reaggregateProgress(ctx context.Context, repo repository.Repository, objectiveID string, done map[string]struct{}) error {
+	if done != nil {
+		if _, ok := done[objectiveID]; ok {
+			return nil
+		}
+		done[objectiveID] = struct{}{}
+	}
+	krs, err := repo.ListByObjective(ctx, objectiveID)
 	if err != nil {
 		return err
 	}
@@ -329,12 +350,12 @@ func (s *KeyResultService) reaggregate(ctx context.Context, objectiveID string) 
 		progresses = append(progresses, kr.Progress)
 	}
 	p := okrutil.ComputeObjectiveProgress(weights, progresses)
-	if err := s.repo.UpdateObjectiveProgress(ctx, objectiveID, p); err != nil {
+	if err := repo.UpdateObjectiveProgress(ctx, objectiveID, p); err != nil {
 		return err
 	}
-	o, err := s.repo.GetObjective(ctx, objectiveID)
+	o, err := repo.GetObjective(ctx, objectiveID)
 	if err == nil && o.ParentID != nil {
-		return s.reaggregate(ctx, *o.ParentID)
+		return reaggregateProgress(ctx, repo, *o.ParentID, done)
 	}
 	return nil
 }
