@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OKR 进度追踪平台</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>" />
+  <link rel="stylesheet" href="/static/app.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="brand">🎯 OKR 进度平台</div>
+    <nav class="nav" id="nav" style="display:none">
+      <a data-page="dashboard" class="navlink">看板</a>
+      <a data-page="dept" class="navlink">部门看板</a>
+      <a data-page="tree" class="navlink">目标树</a>
+      <a data-page="mine" class="navlink">我的OKR</a>
+      <a data-page="activity" class="navlink">动态</a>
+      <a data-page="periods" class="navlink">周期</a>
+      <a data-page="audit" class="navlink" id="navAudit" style="display:none">审计</a>
+    </nav>
+    <div class="userbox" id="userbox" style="display:none">
+      <span id="userName"></span>
+      <button class="btn btn-ghost" id="logoutBtn">退出</button>
+    </div>
+  </header>
+
+  <main class="container" id="app">
+    <!-- 登录/注册视图 -->
+    <section id="page-auth" class="auth-wrap">
+      <div class="auth-card">
+        <h2>登录</h2>
+        <form id="loginForm" class="form">
+          <label>邮箱<input type="email" name="email" required value="admin@acme.com" /></label>
+          <label>密码<input type="password" name="password" required value="admin123" /></label>
+          <button class="btn btn-primary" type="submit">登录</button>
+        </form>
+        <hr />
+        <h2>注册</h2>
+        <form id="registerForm" class="form">
+          <label>姓名<input type="text" name="name" required /></label>
+          <label>邮箱<input type="email" name="email" required /></label>
+          <label>密码<input type="password" name="password" required /></label>
+          <label>部门<input type="text" name="department" /></label>
+          <button class="btn btn-secondary" type="submit">注册</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- 各功能页面由 JS 动态填充 -->
+    <section id="page-content" style="display:none"></section>
+  </main>
+
+  <footer class="footer">远程团队 OKR 目标与进度追踪平台 · Gin + SQLite + WebSocket</footer>
+
+  <script src="/static/api.js"></script>
+  <script src="/static/ws.js"></script>
+  <script src="/static/app.js"></script>
+  <script src="/static/render.js"></script>
+  <script src="/static/render-tree.js"></script>
+</body>
+</html>

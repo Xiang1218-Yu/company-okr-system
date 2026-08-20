@@ -1,0 +1,21 @@
+app:
+  name: "OKR Progress Platform"
+  env: dev
+server:
+  port: 8090
+  read_timeout: 30
+  write_timeout: 30
+database:
+  driver: sqlite
+  dsn: "./data/okr.db"
+jwt:
+  secret: "dev-secret-change-in-production"
+  expire_hours: 24
+  issuer: "okr-platform"
+log:
+  level: info
+  output: stdout
+pdf:
+  # CJK TrueType 字体路径(.ttf)。留空则按系统常见路径搜索；
+  # macOS/Windows 自带 CJK 字体多为 .ttc 不被支持，请指向某 .ttf，否则中文为 tofu。
+  font_path: ""
