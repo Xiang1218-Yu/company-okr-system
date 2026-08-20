@@ -54,8 +54,8 @@ type TeamRepository interface {
 // OrganizationRepository 组织持久化。
 type OrganizationRepository interface {
 	CreateOrganization(ctx context.Context, o *models.Organization) error
-	ListOrganizations(ctx context.Context) ([]*models.Organization, error)         // org-scoped：返回当前租户组织
-	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error)     // System 旁路：全部组织（调度器）
+	ListOrganizations(ctx context.Context) ([]*models.Organization, error)    // org-scoped：返回当前租户组织
+	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error) // System 旁路：全部组织（调度器）
 	GetOrganizationByID(ctx context.Context, id string) (*models.Organization, error)
 	GetOrganizationByDomain(ctx context.Context, domain string) (*models.Organization, error) // 登录/注册按邮箱域名发现租户，全局查询
 }
@@ -83,6 +83,13 @@ type ObjectiveRepository interface {
 	ListByParent(ctx context.Context, parentID string) ([]*models.Objective, error)
 	ListTopLevel(ctx context.Context, periodID string) ([]*models.Objective, error)
 	UpdateObjectiveProgress(ctx context.Context, id string, progress float64) error
+}
+
+// ProgressAggregationRepository 是递归目标聚合所需的最小读写集合。
+// 事务化 Repository 同样实现该接口，供服务层将聚合纳入原子更新。
+type ProgressAggregationRepository interface {
+	ObjectiveRepository
+	KeyResultRepository
 }
 
 // KeyResultRepository KR持久化。

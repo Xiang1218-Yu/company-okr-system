@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"company-okr-system/internal/models"
@@ -92,9 +93,9 @@ func (b base) DeleteKeyResult(ctx context.Context, id string) error {
 func scanKR(s scanner) (*models.KeyResult, error) {
 	kr := &models.KeyResult{}
 	var (
-		unit       sql.NullString
-		createdAt  string
-		updatedAt  string
+		unit      sql.NullString
+		createdAt string
+		updatedAt string
 	)
 	if err := s.Scan(&kr.ID, &kr.ObjectiveID, &kr.Title, &kr.InitialValue, &kr.CurrentValue,
 		&kr.TargetValue, &kr.Weight, &kr.Progress, &unit, &createdAt, &updatedAt); err != nil {
@@ -116,10 +117,20 @@ func (b base) CreateKRUpdate(ctx context.Context, m *models.KRUpdate) error {
 	if org == "" {
 		return ErrMissingTenant
 	}
-	_, err := b.q().ExecContext(ctx, `
+	result, err := b.q().ExecContext(ctx, `
 INSERT INTO kr_updates (id, kr_id, user_id, value, note, org_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		m.ID, m.KRID, m.UserID, m.Value, m.Note, org, m.CreatedAt.UTC())
-	return err
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("create KR update: expected one row, got %d", rows)
+	}
+	return nil
 }
 
 func (b base) ListByKR(ctx context.Context, krID string, since time.Time) ([]*models.KRUpdate, error) {

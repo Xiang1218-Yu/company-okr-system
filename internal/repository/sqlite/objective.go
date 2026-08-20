@@ -104,8 +104,18 @@ func (b base) UpdateObjectiveProgress(ctx context.Context, id string, progress f
 	if !ok {
 		return ErrMissingTenant
 	}
-	_, err := b.q().ExecContext(ctx, `UPDATE objectives SET progress=?, updated_at=? WHERE id=?`+clause, progress, time.Now().UTC(), id, bind)
-	return err
+	result, err := b.q().ExecContext(ctx, `UPDATE objectives SET progress=?, updated_at=? WHERE id=?`+clause, progress, time.Now().UTC(), id, bind)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func scanObjectives(rows *sql.Rows) ([]*models.Objective, error) {
@@ -123,10 +133,10 @@ func scanObjectives(rows *sql.Rows) ([]*models.Objective, error) {
 func scanObjective(s scanner) (*models.Objective, error) {
 	o := &models.Objective{}
 	var (
-		parentID    sql.NullString
-		teamID      sql.NullString
-		createdAt   string
-		updatedAt   string
+		parentID  sql.NullString
+		teamID    sql.NullString
+		createdAt string
+		updatedAt string
 	)
 	if err := s.Scan(&o.ID, &o.PeriodID, &parentID, &o.OwnerID, &teamID, &o.Title, &o.Description,
 		&o.Weight, &o.Status, &o.Progress, &createdAt, &updatedAt); err != nil {

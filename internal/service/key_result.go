@@ -164,7 +164,7 @@ func (s *KeyResultService) UpdateProgress(ctx context.Context, id string, in Pro
 	_ = s.repo.CreateKRUpdate(ctx, &models.KRUpdate{
 		ID:        idutil.NewID(),
 		KRID:      id,
-		UserID:     actorUserID,
+		UserID:    actorUserID,
 		Value:     in.Value,
 		Note:      in.Note,
 		CreatedAt: time.Now(),
@@ -199,7 +199,7 @@ func (s *KeyResultService) BatchUpdate(ctx context.Context, updates map[string]P
 		}
 		affected[kr.ObjectiveID] = struct{}{}
 	}
-	// 2) 事务内更新进度 + 写历史。
+	// 2) 在同一事务内更新进度、写历史并重算目标及祖先目标。
 	if err := s.repo.WithinTx(ctx, func(r repository.Repository) error {
 		for krID, up := range updates {
 			kr, err := r.GetKeyResult(ctx, krID)
@@ -211,22 +211,23 @@ func (s *KeyResultService) BatchUpdate(ctx context.Context, updates map[string]P
 			if err := r.UpdateKRProgress(ctx, krID, up.Value, kr.Progress); err != nil {
 				return err
 			}
-			_ = r.CreateKRUpdate(ctx, &models.KRUpdate{
+			if err := r.CreateKRUpdate(ctx, &models.KRUpdate{
 				ID: idutil.NewID(), KRID: krID, UserID: actorUserID,
 				Value: up.Value, Note: up.Note, CreatedAt: time.Now(),
-			})
+			}); err != nil {
+				return err
+			}
+		}
+		for objID := range affected {
+			if err := s.reaggregateWithRepository(ctx, r, objID); err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	// 3) 事务提交后：重算各受影响父目标进度（递归向上）。
-	for objID := range affected {
-		if err := s.reaggregate(ctx, objID); err != nil {
-			return err
-		}
-	}
-	// 4) 汇总审计 + 逐条推送通知。
+	// 3) 汇总审计 + 逐条推送通知。
 	s.audit.Record(ctx, actorUserID, "batch_update", "key_result", "", fmt.Sprintf("%d krs", len(updates)))
 	for krID, up := range updates {
 		s.notifier.NotifyKRUpdate(ctx, krID, up.Value)
@@ -318,7 +319,12 @@ func (s *KeyResultService) ListByObjective(ctx context.Context, objectiveID stri
 
 // reaggregate 重算父目标进度。
 func (s *KeyResultService) reaggregate(ctx context.Context, objectiveID string) error {
-	krs, err := s.repo.ListByObjective(ctx, objectiveID)
+	return s.reaggregateWithRepository(ctx, s.repo, objectiveID)
+}
+
+// reaggregateWithRepository 使用调用方提供的仓储重算进度，使批量更新能与聚合写入共享事务。
+func (s *KeyResultService) reaggregateWithRepository(ctx context.Context, repo repository.ProgressAggregationRepository, objectiveID string) error {
+	krs, err := repo.ListByObjective(ctx, objectiveID)
 	if err != nil {
 		return err
 	}
@@ -329,12 +335,15 @@ func (s *KeyResultService) reaggregate(ctx context.Context, objectiveID string) 
 		progresses = append(progresses, kr.Progress)
 	}
 	p := okrutil.ComputeObjectiveProgress(weights, progresses)
-	if err := s.repo.UpdateObjectiveProgress(ctx, objectiveID, p); err != nil {
+	if err := repo.UpdateObjectiveProgress(ctx, objectiveID, p); err != nil {
 		return err
 	}
-	o, err := s.repo.GetObjective(ctx, objectiveID)
-	if err == nil && o.ParentID != nil {
-		return s.reaggregate(ctx, *o.ParentID)
+	o, err := repo.GetObjective(ctx, objectiveID)
+	if err != nil {
+		return err
+	}
+	if o.ParentID != nil {
+		return s.reaggregateWithRepository(ctx, repo, *o.ParentID)
 	}
 	return nil
 }
