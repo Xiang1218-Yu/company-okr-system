@@ -1,13 +1,10 @@
 package service
 
 import (
+	"company-okr-system/internal/models"
+	"company-okr-system/internal/repository"
 	"context"
 	"errors"
-	"time"
-
-	"company-okr-system/internal/models"
-	"company-okr-system/internal/pkg/idutil"
-	"company-okr-system/internal/repository"
 )
 
 type ReviewService struct {
@@ -45,22 +42,17 @@ func (s *ReviewService) SubmitSelf(ctx context.Context, in SelfReviewInput, user
 	if err := validateScore(in.Score); err != nil {
 		return nil, err
 	}
-	r, err := s.repo.GetByObjective(ctx, in.ObjectiveID)
-	if err != nil && !errors.Is(err, repository.ErrNotFound) {
+	var review *models.Review
+	err := s.repo.WithinTx(ctx, func(r repository.Repository) error {
+		var err error
+		review, err = r.UpdateSelfReview(ctx, in.ObjectiveID, in.Score, in.Comment)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	if errors.Is(err, repository.ErrNotFound) {
-		r = &models.Review{ID: idutil.NewID(), ObjectiveID: in.ObjectiveID, CreatedAt: time.Now()}
-	}
-	r.SelfScore = &in.Score
-	r.SelfComment = in.Comment
-	r.FinalScore = computeFinal(r)
-	r.UpdatedAt = time.Now()
-	if err := s.repo.UpsertReview(ctx, r); err != nil {
-		return nil, err
-	}
-	s.audit.Record(ctx, userID, "update", "review", r.ID, "self_review")
-	return r, nil
+	s.audit.Record(ctx, userID, "update", "review", review.ID, "self_review")
+	return review, nil
 }
 
 // SubmitManager 提交上级评分。
@@ -68,22 +60,17 @@ func (s *ReviewService) SubmitManager(ctx context.Context, in ManagerReviewInput
 	if err := validateScore(in.Score); err != nil {
 		return nil, err
 	}
-	r, err := s.repo.GetByObjective(ctx, in.ObjectiveID)
-	if err != nil && !errors.Is(err, repository.ErrNotFound) {
+	var review *models.Review
+	err := s.repo.WithinTx(ctx, func(r repository.Repository) error {
+		var err error
+		review, err = r.UpdateManagerReview(ctx, in.ObjectiveID, in.Score, in.Comment)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	if errors.Is(err, repository.ErrNotFound) {
-		r = &models.Review{ID: idutil.NewID(), ObjectiveID: in.ObjectiveID, CreatedAt: time.Now()}
-	}
-	r.ManagerScore = &in.Score
-	r.ManagerComment = in.Comment
-	r.FinalScore = computeFinal(r)
-	r.UpdatedAt = time.Now()
-	if err := s.repo.UpsertReview(ctx, r); err != nil {
-		return nil, err
-	}
-	s.audit.Record(ctx, userID, "update", "review", r.ID, "manager_review")
-	return r, nil
+	s.audit.Record(ctx, userID, "update", "review", review.ID, "manager_review")
+	return review, nil
 }
 
 // computeFinal 最终得分 = 自评×30% + 上级评分×70%（缺项按 0 计）。

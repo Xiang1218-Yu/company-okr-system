@@ -54,8 +54,8 @@ type TeamRepository interface {
 // OrganizationRepository 组织持久化。
 type OrganizationRepository interface {
 	CreateOrganization(ctx context.Context, o *models.Organization) error
-	ListOrganizations(ctx context.Context) ([]*models.Organization, error)         // org-scoped：返回当前租户组织
-	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error)     // System 旁路：全部组织（调度器）
+	ListOrganizations(ctx context.Context) ([]*models.Organization, error)    // org-scoped：返回当前租户组织
+	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error) // System 旁路：全部组织（调度器）
 	GetOrganizationByID(ctx context.Context, id string) (*models.Organization, error)
 	GetOrganizationByDomain(ctx context.Context, domain string) (*models.Organization, error) // 登录/注册按邮箱域名发现租户，全局查询
 }
@@ -118,6 +118,8 @@ type LikeRepository interface {
 // ReviewRepository 复盘评分持久化。
 type ReviewRepository interface {
 	UpsertReview(ctx context.Context, r *models.Review) error
+	UpdateSelfReview(ctx context.Context, objectiveID string, score int, comment string) (*models.Review, error)
+	UpdateManagerReview(ctx context.Context, objectiveID string, score int, comment string) (*models.Review, error)
 	GetReview(ctx context.Context, id string) (*models.Review, error)
 	GetByObjective(ctx context.Context, objectiveID string) (*models.Review, error)
 	ListByPeriod(ctx context.Context, periodID string) ([]*models.Review, error)
