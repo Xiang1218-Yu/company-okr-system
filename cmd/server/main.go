@@ -82,7 +82,7 @@ func main() {
 
 	// handler 装配
 	router := app.NewRouter(app.RouterDeps{
-		Auth:      handler.NewAuthHandler(svcs.Auth),
+		Auth:      handler.NewAuthHandler(svcs.Auth, cfg.App.Env == "prod"),
 		Period:    handler.NewPeriodHandler(svcs.Period),
 		Objective: handler.NewObjectiveHandler(svcs.Objective),
 		KR:        handler.NewKRHandler(svcs.KR),

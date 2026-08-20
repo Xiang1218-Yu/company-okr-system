@@ -6,15 +6,17 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"company-okr-system/internal/middleware"
+	"company-okr-system/internal/realtime"
 	"company-okr-system/internal/service"
 )
 
 type AuthHandler struct {
-	svc *service.AuthService
+	svc          *service.AuthService
+	secureCookie bool // prod 环境下要求 HTTPS 才下发 Cookie
 }
 
-func NewAuthHandler(svc *service.AuthService) *AuthHandler {
-	return &AuthHandler{svc: svc}
+func NewAuthHandler(svc *service.AuthService, secureCookie bool) *AuthHandler {
+	return &AuthHandler{svc: svc, secureCookie: secureCookie}
 }
 
 type registerReq struct {
@@ -37,6 +39,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.setSessionCookie(c, token)
 	created(c, gin.H{"user": u, "token": token})
 }
 
@@ -56,7 +59,18 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	h.setSessionCookie(c, token)
 	ok(c, gin.H{"user": u, "token": token})
+}
+
+// setSessionCookie 下发 HttpOnly 会话 Cookie，供浏览器 WebSocket 握手自动携带。
+// HttpOnly 阻止 JS 读取（XSS 盗取），SameSite=Lax 允许同源 WS 握手。
+func (h *AuthHandler) setSessionCookie(c *gin.Context, token string) {
+	if token == "" {
+		return
+	}
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(realtime.SessionCookieName, token, 0, "/", "", h.secureCookie, true)
 }
 
 // Me 返回当前登录用户资料。

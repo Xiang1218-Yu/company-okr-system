@@ -39,9 +39,10 @@ func NewRouter(d RouterDeps) *gin.Engine {
 	r.GET("/", func(c *gin.Context) {
 		c.File("./web/index.html")
 	})
-	// WebSocket（公开，但通常前端带 token；这里简单放行）
+	// WebSocket：必须登录（okr_session Cookie），匿名握手被拒绝；
+	// 连接建立后仅接收所属组织的实时事件。
 	r.GET("/ws", func(c *gin.Context) {
-		d.Hub.ServeWS(c.Writer, c.Request, "")
+		d.Hub.ServeWSAuth(c.Writer, c.Request, d.JWT)
 	})
 
 	api := r.Group("/api/v1")

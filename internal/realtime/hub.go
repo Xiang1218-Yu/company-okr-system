@@ -63,12 +63,21 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 			h.mu.Unlock()
 		case ev := <-h.broadcast:
+			// 租户隔离：仅投递给与事件同组织的在线连接。
+			// 缺失 OrgID 视为来源不可信，fail-closed 丢弃（绝不跨组织泄露）。
+			if ev.OrgID == "" {
+				h.log.Warn("dropping event without org scope", zap.String("type", ev.Type))
+				continue
+			}
 			data, err := json.Marshal(ev)
 			if err != nil {
 				continue
 			}
 			h.mu.RLock()
 			for c := range h.clients {
+				if c.orgID != ev.OrgID {
+					continue
+				}
 				select {
 				case c.send <- data:
 				default:
