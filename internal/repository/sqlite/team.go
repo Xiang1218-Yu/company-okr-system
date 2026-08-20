@@ -12,6 +12,13 @@ import (
 // --- Team ---
 
 func (b base) CreateTeam(ctx context.Context, m *models.Team) error {
+	org := orgFromCtx(ctx)
+	if org == "" {
+		return ErrMissingTenant
+	}
+	if m.OrgID != org {
+		return ErrTenantMismatch
+	}
 	_, err := b.q().ExecContext(ctx, `
 INSERT INTO teams (id, org_id, parent_id, name, type) VALUES (?, ?, ?, ?, ?)`,
 		m.ID, m.OrgID, m.ParentID, m.Name, m.Type)

@@ -8,6 +8,7 @@ import (
 	"company-okr-system/internal/models"
 	"company-okr-system/internal/pkg/idutil"
 	"company-okr-system/internal/repository"
+	"company-okr-system/internal/tenantctx"
 )
 
 // OrgService 组织与团队管理（公司→部门→团队）。
@@ -46,6 +47,9 @@ func (in *TeamInput) Validate() error {
 func (s *OrgService) CreateTeam(ctx context.Context, in TeamInput, actorUserID string) (*models.Team, error) {
 	if err := in.Validate(); err != nil {
 		return nil, err
+	}
+	if orgID, ok := tenantctx.OrgFrom(ctx); !ok || orgID != in.OrgID {
+		return nil, ErrPermissionDenied
 	}
 	t := &models.Team{
 		ID:       idutil.NewID(),
