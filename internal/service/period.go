@@ -89,12 +89,30 @@ func (s *PeriodService) GetCurrent(ctx context.Context) (*models.Period, error) 
 
 func (s *PeriodService) SetCurrent(ctx context.Context, id string) error {
 	err := s.repo.WithinTx(ctx, func(r repository.Repository) error {
+		if err := validateCurrentPeriod(ctx, r, id); err != nil {
+			return err
+		}
 		return r.SetCurrentPeriod(ctx, id)
 	})
 	if err != nil {
 		return err
 	}
 	s.audit.Record(ctx, "", "update", "period", id, "set_current")
+	return nil
+}
+
+// validateCurrentPeriod 确保切换目标属于当前租户且仍可作为当前周期。
+func validateCurrentPeriod(ctx context.Context, repo repository.CurrentPeriodSwitchRepository, id string) error {
+	p, err := repo.GetPeriod(ctx, id)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return ErrNotFound
+		}
+		return err
+	}
+	if p.Status != "active" {
+		return errors.New("only active periods can be current")
+	}
 	return nil
 }
 

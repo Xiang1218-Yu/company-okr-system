@@ -54,8 +54,8 @@ type TeamRepository interface {
 // OrganizationRepository 组织持久化。
 type OrganizationRepository interface {
 	CreateOrganization(ctx context.Context, o *models.Organization) error
-	ListOrganizations(ctx context.Context) ([]*models.Organization, error)         // org-scoped：返回当前租户组织
-	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error)     // System 旁路：全部组织（调度器）
+	ListOrganizations(ctx context.Context) ([]*models.Organization, error)    // org-scoped：返回当前租户组织
+	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error) // System 旁路：全部组织（调度器）
 	GetOrganizationByID(ctx context.Context, id string) (*models.Organization, error)
 	GetOrganizationByDomain(ctx context.Context, domain string) (*models.Organization, error) // 登录/注册按邮箱域名发现租户，全局查询
 }
@@ -71,6 +71,12 @@ type PeriodRepository interface {
 	UpdatePeriod(ctx context.Context, p *models.Period) error
 	DeletePeriod(ctx context.Context, id string) error
 	CountObjectivesInPeriod(ctx context.Context, periodID string) (int64, error)
+}
+
+// CurrentPeriodSwitchRepository 是切换当前周期前校验和写入所需的最小契约。
+type CurrentPeriodSwitchRepository interface {
+	GetPeriod(ctx context.Context, id string) (*models.Period, error)
+	SetCurrentPeriod(ctx context.Context, id string) error
 }
 
 // ObjectiveRepository 目标持久化。

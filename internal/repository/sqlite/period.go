@@ -66,16 +66,24 @@ FROM periods WHERE is_current = 1`+clause+` LIMIT 1`, bind)
 	return scanPeriod(row)
 }
 
-// SetCurrentPeriod 把指定周期置为当前。两语句均按租户隔离，否则会清零别租户的当前周期。
+// SetCurrentPeriod 把指定的有效周期置为当前。调用方应在事务内使用，避免目标无效时清空既有当前周期。
 func (b base) SetCurrentPeriod(ctx context.Context, id string) error {
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return ErrMissingTenant
 	}
-	if _, err := b.q().ExecContext(ctx, `UPDATE periods SET is_current = 0 WHERE is_current = 1`+clause, bind); err != nil {
+	result, err := b.q().ExecContext(ctx, `UPDATE periods SET is_current = 1 WHERE id = ? AND status = 'active'`+clause, id, bind)
+	if err != nil {
 		return err
 	}
-	_, err := b.q().ExecContext(ctx, `UPDATE periods SET is_current = 1, status = 'active' WHERE id = ?`+clause, id, bind)
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return ErrNotFound
+	}
+	_, err = b.q().ExecContext(ctx, `UPDATE periods SET is_current = 0 WHERE is_current = 1 AND id <> ?`+clause, id, bind)
 	return err
 }
 
