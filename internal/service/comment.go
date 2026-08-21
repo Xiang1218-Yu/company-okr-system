@@ -102,7 +102,11 @@ func (s *CommentService) Create(ctx context.Context, in CommentInput, userID str
 		return nil, err
 	}
 	// 解析 @ 提及并逐个推送（actor=评论作者，mentionedUserID=被提及者）。
-	mentioned, _ := s.resolveMentions(ctx, in.Content)
+	// 目录查询失败必须沿链路冒泡给调用方，不能降级为普通评论通知或成功结果。
+	mentioned, err := s.resolveMentions(ctx, in.Content)
+	if err != nil {
+		return nil, err
+	}
 	if len(mentioned) > 0 {
 		// 至少推一条聚合事件；对每个被提及者都发，前端可按 mentioned_id 高亮。
 		for _, mid := range mentioned {
