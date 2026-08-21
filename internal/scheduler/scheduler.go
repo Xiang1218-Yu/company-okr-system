@@ -43,21 +43,27 @@ func (s *Scheduler) Start(ctx context.Context, repo repository.Repository, notif
 	})
 	// 每周一汇总：按租户遍历，逐个组织推送周报。
 	s.cron.Every(1).Monday().At("09:00").Do(func() {
-		orgs, err := repo.ListAllOrganizations(tenantctx.WithSystem(ctx))
-		if err != nil {
-			s.log.Error("weekly summary: list orgs failed", zap.Error(err))
-			return
-		}
-		for _, org := range orgs {
-			summary := s.buildWeeklySummary(tenantctx.WithOrg(ctx, org.ID), repo)
-			if notifier != nil {
-				notifier.SendWeeklySummary(ctx, summary)
-				s.log.Info("weekly summary sent", zap.String("org", org.Name), zap.String("summary", summary))
-			}
-		}
+		s.sendWeeklySummaries(ctx, repo, notifier)
 	})
 	s.cron.StartAsync()
 	s.log.Info("scheduler started")
+}
+
+// sendWeeklySummaries 按组织聚合并下发周报。
+func (s *Scheduler) sendWeeklySummaries(ctx context.Context, repo repository.Repository, notifier service.Notifier) {
+	orgs, err := repo.ListAllOrganizations(tenantctx.WithSystem(ctx))
+	if err != nil {
+		s.log.Error("weekly summary: list orgs failed", zap.Error(err))
+		return
+	}
+	for _, org := range orgs {
+		octx := tenantctx.WithOrg(ctx, org.ID)
+		summary := s.buildWeeklySummary(octx, repo)
+		if notifier != nil {
+			notifier.SendWeeklySummary(ctx, summary)
+			s.log.Info("weekly summary sent", zap.String("org", org.Name), zap.String("summary", summary))
+		}
+	}
 }
 
 // Stop 停止定时任务。
