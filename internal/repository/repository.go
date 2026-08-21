@@ -54,8 +54,8 @@ type TeamRepository interface {
 // OrganizationRepository 组织持久化。
 type OrganizationRepository interface {
 	CreateOrganization(ctx context.Context, o *models.Organization) error
-	ListOrganizations(ctx context.Context) ([]*models.Organization, error)         // org-scoped：返回当前租户组织
-	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error)     // System 旁路：全部组织（调度器）
+	ListOrganizations(ctx context.Context) ([]*models.Organization, error)    // org-scoped：返回当前租户组织
+	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error) // System 旁路：全部组织（调度器）
 	GetOrganizationByID(ctx context.Context, id string) (*models.Organization, error)
 	GetOrganizationByDomain(ctx context.Context, domain string) (*models.Organization, error) // 登录/注册按邮箱域名发现租户，全局查询
 }
@@ -79,7 +79,7 @@ type ObjectiveRepository interface {
 	GetObjective(ctx context.Context, id string) (*models.Objective, error)
 	UpdateObjective(ctx context.Context, o *models.Objective) error
 	DeleteObjective(ctx context.Context, id string) error
-	ListObjectives(ctx context.Context, periodID string) ([]*models.Objective, error)
+	ListObjectives(ctx context.Context, periodID string) ([]*models.Objective, error) // BuildTree consumes the full slice
 	ListByParent(ctx context.Context, parentID string) ([]*models.Objective, error)
 	ListTopLevel(ctx context.Context, periodID string) ([]*models.Objective, error)
 	UpdateObjectiveProgress(ctx context.Context, id string, progress float64) error

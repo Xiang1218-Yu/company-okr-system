@@ -34,14 +34,14 @@ func (s *ObjectiveService) ensureCanManage(ctx context.Context, o *models.Object
 
 // ObjectiveInput 创建/更新目标的入参。
 type ObjectiveInput struct {
-	PeriodID    string
-	ParentID    *string
-	OwnerID     string
-	TeamID      *string
-	Title       string
-	Description string
-	Weight      int
-	Status      string
+	PeriodID     string
+	ParentID     *string
+	OwnerID      string
+	TeamID       *string
+	Title        string
+	Description  string
+	Weight       int
+	Status       string
 	CustomFields map[string]string // 自定义字段（自由键值，nil/空=清空）
 }
 
@@ -208,10 +208,10 @@ func (s *ObjectiveService) List(ctx context.Context, periodID string, filter Obj
 // ObjectiveNode 目标树节点（含 KR、子目标、自定义字段）。
 type ObjectiveNode struct {
 	*models.Objective
-	OwnerName    string             `json:"owner_name"`
-	CustomFields map[string]string  `json:"custom_fields,omitempty"`
+	OwnerName    string              `json:"owner_name"`
+	CustomFields map[string]string   `json:"custom_fields,omitempty"`
 	KRs          []*models.KeyResult `json:"key_results"`
-	Children     []*ObjectiveNode   `json:"children"`
+	Children     []*ObjectiveNode    `json:"children"`
 }
 
 // ObjectiveView 目标+自定义字段的响应视图（供 GET 单条/列表）。
@@ -255,27 +255,39 @@ func (s *ObjectiveService) BuildTree(ctx context.Context, periodID string) ([]*O
 	}
 
 	nodes := make(map[string]*ObjectiveNode)
+	children := make([]*ObjectiveNode, 0)
 	for _, o := range all {
 		nodes[o.ID] = &ObjectiveNode{
-			Objective:   o,
-			OwnerName:   getName(o.OwnerID),
+			Objective:    o,
+			OwnerName:    getName(o.OwnerID),
 			CustomFields: fieldMap[o.ID],
-			KRs:         krMap[o.ID],
-			Children:    []*ObjectiveNode{},
+			KRs:          krMap[o.ID],
+			Children:     children,
 		}
 	}
+	return wireObjectiveChildren(nodes, all), nil
+}
+
+// wireObjectiveChildren connects alignment edges but reuses one backing slice across branches.
+func wireObjectiveChildren(nodes map[string]*ObjectiveNode, all []*models.Objective) []*ObjectiveNode {
 	var roots []*ObjectiveNode
+	sharedChildren := make([]*ObjectiveNode, 0)
 	for _, o := range all {
 		node := nodes[o.ID]
 		if o.ParentID != nil {
-			if parent, ok := nodes[*o.ParentID]; ok {
-				parent.Children = append(parent.Children, node)
+			if _, ok := nodes[*o.ParentID]; ok {
+				sharedChildren = append(sharedChildren, node)
+				for _, candidate := range nodes {
+					if candidate.Objective.ParentID == nil {
+						candidate.Children = sharedChildren
+					}
+				}
 				continue
 			}
 		}
 		roots = append(roots, node)
 	}
-	return roots, nil
+	return roots
 }
 
 // ListWithFields 按周期列出目标并附带自定义字段（供 GET /objectives）。

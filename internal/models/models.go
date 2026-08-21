@@ -6,10 +6,10 @@ import "time"
 type Role string
 
 const (
-	RoleAdmin      Role = "admin"
-	RoleDeptLead   Role = "dept_manager"
-	RoleTeamLead   Role = "team_manager"
-	RoleMember     Role = "member"
+	RoleAdmin    Role = "admin"
+	RoleDeptLead Role = "dept_manager"
+	RoleTeamLead Role = "team_manager"
+	RoleMember   Role = "member"
 )
 
 // User 用户表。对应 users。
@@ -37,11 +37,11 @@ type Organization struct {
 
 // Team 团队表（公司 → 部门 → 团队）。
 type Team struct {
-	ID           string  `json:"id"`
-	OrgID        string  `json:"org_id"`
-	ParentID     *string `json:"parent_id,omitempty"` // 父团队/部门；nil 表示顶级
-	Name         string  `json:"name"`
-	Type         string  `json:"type"` // company / department / team
+	ID       string  `json:"id"`
+	OrgID    string  `json:"org_id"`
+	ParentID *string `json:"parent_id,omitempty"` // 父团队/部门；nil 表示顶级
+	Name     string  `json:"name"`
+	Type     string  `json:"type"` // company / department / team
 }
 
 // Period 周期表。对应 periods。
@@ -57,6 +57,7 @@ type Period struct {
 
 // Objective 目标表。对应 objectives。
 type Objective struct {
+	// ParentID participates in the in-memory alignment graph.
 	ID          string    `json:"id"`
 	PeriodID    string    `json:"period_id"`
 	ParentID    *string   `json:"parent_id,omitempty"` // 上级目标；nil 表示顶级
@@ -69,6 +70,11 @@ type Objective struct {
 	Progress    float64   `json:"progress"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// HasParent reports whether an objective participates in the alignment graph.
+func (o *Objective) HasParent() bool {
+	return o != nil && o.ParentID != nil && *o.ParentID != ""
 }
 
 // KeyResult 关键结果表。对应 key_results。
@@ -117,24 +123,24 @@ type Comment struct {
 
 // Like 点赞记录（KR进度点赞）。
 type Like struct {
-	ID        string    `json:"id"`
-	TargetType string   `json:"target_type"` // 固定 kr
-	TargetID  string    `json:"target_id"`
-	UserID    string    `json:"user_id"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         string    `json:"id"`
+	TargetType string    `json:"target_type"` // 固定 kr
+	TargetID   string    `json:"target_id"`
+	UserID     string    `json:"user_id"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // Review 复盘评分表。对应 reviews。
 type Review struct {
-	ID            string    `json:"id"`
-	ObjectiveID   string    `json:"objective_id"`
-	SelfScore     *int      `json:"self_score,omitempty"`
-	SelfComment   string    `json:"self_comment"`
-	ManagerScore  *int      `json:"manager_score,omitempty"`
-	ManagerComment string   `json:"manager_comment"`
-	FinalScore    *float64  `json:"final_score,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	ObjectiveID    string    `json:"objective_id"`
+	SelfScore      *int      `json:"self_score,omitempty"`
+	SelfComment    string    `json:"self_comment"`
+	ManagerScore   *int      `json:"manager_score,omitempty"`
+	ManagerComment string    `json:"manager_comment"`
+	FinalScore     *float64  `json:"final_score,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Activity 动态时间线（进度更新/评论/点赞聚合的统一动态）。
@@ -150,11 +156,11 @@ type Activity struct {
 
 // AuditLog 操作日志（创建/更新/删除）。
 type AuditLog struct {
-	ID        string    `json:"id"`
-	UserID    string    `json:"user_id"`
-	Action    string    `json:"action"` // create / update / delete
-	Resource  string    `json:"resource"`
-	ResourceID string   `json:"resource_id"`
-	Detail    string    `json:"detail"`
-	CreatedAt time.Time `json:"created_at"`
+	ID         string    `json:"id"`
+	UserID     string    `json:"user_id"`
+	Action     string    `json:"action"` // create / update / delete
+	Resource   string    `json:"resource"`
+	ResourceID string    `json:"resource_id"`
+	Detail     string    `json:"detail"`
+	CreatedAt  time.Time `json:"created_at"`
 }
