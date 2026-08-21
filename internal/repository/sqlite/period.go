@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"company-okr-system/internal/models"
+	"company-okr-system/internal/pkg/okrutil"
 )
 
 func (b base) CreatePeriod(ctx context.Context, m *models.Period) error {
@@ -138,8 +139,11 @@ func scanPeriod(s scanner) (*models.Period, error) {
 		return nil, err
 	}
 	p.IsCurrent = isCurrent == 1
-	p.StartDate = parseTime(startStr)
-	p.EndDate = parseTime(endStr)
+	// start_date / end_date 是业务日（DATE），须按业务时区解析为当日零点，
+	// 与调度器过期判断的 now（业务时区）共用同一时区；否则跨时区比较会让
+	// 结束日边界相对业务日漂移，提前归档当天仍应有效的周期。
+	p.StartDate = okrutil.ParseBusinessDate(startStr)
+	p.EndDate = okrutil.ParseBusinessDate(endStr)
 	p.CreatedAt = parseTime(createdStr)
 	return p, nil
 }

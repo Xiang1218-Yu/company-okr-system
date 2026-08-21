@@ -11,6 +11,7 @@ import (
 	"github.com/go-co-op/gocron"
 	"go.uber.org/zap"
 
+	"company-okr-system/internal/pkg/okrutil"
 	"company-okr-system/internal/repository"
 	"company-okr-system/internal/service"
 	"company-okr-system/internal/tenantctx"
@@ -24,12 +25,12 @@ type Scheduler struct {
 
 // New 创建定时任务管理器。
 func New(log *zap.Logger) *Scheduler {
-	loc, _ := time.LoadLocation("Asia/Shanghai")
-	return &Scheduler{cron: gocron.NewScheduler(loc), log: log}
+	return &Scheduler{cron: gocron.NewScheduler(okrutil.BusinessLocation()), log: log}
 }
 
 // Start 注册并启动所有定时任务。
-//   - 每天 00:05 检查周期切换（自动归档过期周期）
+//   - 每天 00:05（业务时区）检查周期切换：仅当归档对象已越过其结束日（进入次日）才归档，
+//     结束日当天周期仍有效
 //   - 每天 02:00 SQLite VACUUM INTO 数据库备份（保留最近 7 份）
 //   - 每周一 09:00 聚合并推送周报汇总
 func (s *Scheduler) Start(ctx context.Context, repo repository.Repository, notifier service.Notifier) {
@@ -77,7 +78,7 @@ func (s *Scheduler) archiveExpiredPeriods(ctx context.Context, repo repository.R
 		if err != nil {
 			continue
 		}
-		if periodExpiredAt(time.Now(), current.EndDate) {
+		if periodExpiredAt(time.Now().In(okrutil.BusinessLocation()), current.EndDate) {
 			_ = repo.ArchivePeriod(octx, current.ID)
 			s.log.Info("archived expired period", zap.String("org", org.Name), zap.String("period", current.Name))
 		}
@@ -161,4 +162,12 @@ func joinComma(parts []string) string {
 	return out
 }
 
-func periodExpiredAt(now, end time.Time) bool { return !now.Before(end) }
+// periodExpiredAt 判断周期是否已过有效期。end 是周期的结束日（DATE，按业务时区
+// 解析为该日零点）。语义：结束日表示业务日的结束时刻，周期在整个结束日当天
+// 仍然有效；只有在越过结束日次日的零点之后，才算真正过期，方可归档。
+//
+// 失效时刻统一由 okrutil.EndOfDay 计算，确保解析、过期判断与调度更新共用同一
+// 边界。调用方传入的 now 应位于业务时区，以与 end 的解析时区一致。
+func periodExpiredAt(now, end time.Time) bool {
+	return !now.Before(okrutil.EndOfDay(end))
+}
