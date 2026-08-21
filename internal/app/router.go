@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -39,9 +40,16 @@ func NewRouter(d RouterDeps) *gin.Engine {
 	r.GET("/", func(c *gin.Context) {
 		c.File("./web/index.html")
 	})
-	// WebSocket（公开，但通常前端带 token；这里简单放行）
+	// WebSocket：鉴权后按租户订阅。从 okr_session cookie 或 Bearer token 解析
+	// 当前用户身份，取其 org_id 注入 client，使 Hub 仅向同组织连接投递事件。
+	// 匿名握手直接 401，杜绝跨租户订阅。
 	r.GET("/ws", func(c *gin.Context) {
-		d.Hub.ServeWS(c.Writer, c.Request, "")
+		p := wsPrincipal(c, d.JWT)
+		if p == nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing or invalid session"})
+			return
+		}
+		d.Hub.ServeWS(c.Writer, c.Request, p.OrgID)
 	})
 
 	api := r.Group("/api/v1")
@@ -126,4 +134,25 @@ func NewRouter(d RouterDeps) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	return r
+}
+
+const sessionCookieName = "okr_session"
+
+// wsPrincipal 解析 WebSocket 握手身份：优先 okr_session cookie（浏览器路径），
+// 回退到 Authorization: Bearer（程序化/测试路径）。返回当前用户身份或 nil。
+func wsPrincipal(c *gin.Context, jwt service.JWTIssuer) *service.Principal {
+	if tok, err := c.Cookie(sessionCookieName); err == nil && tok != "" {
+		if p, err := jwt.Parse(tok); err == nil {
+			return p
+		}
+	}
+	if auth := c.GetHeader("Authorization"); auth != "" {
+		parts := strings.SplitN(auth, " ", 2)
+		if len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
+			if p, err := jwt.Parse(parts[1]); err == nil {
+				return p
+			}
+		}
+	}
+	return nil
 }

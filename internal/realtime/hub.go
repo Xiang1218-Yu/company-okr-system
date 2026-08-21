@@ -63,12 +63,22 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 			h.mu.Unlock()
 		case ev := <-h.broadcast:
+			// 组织隔离：仅投递给同组织的客户端。ev.OrgID 为空时属于
+			// 上下文缺失（不应发生），fail-closed 不投递任何客户端，
+			// 避免跨租户泄露。
+			if ev.OrgID == "" {
+				h.log.Warn("realtime event missing org context, dropped", zap.String("type", ev.Type), zap.String("ref_id", ev.RefID))
+				continue
+			}
 			data, err := json.Marshal(ev)
 			if err != nil {
 				continue
 			}
 			h.mu.RLock()
 			for c := range h.clients {
+				if c.orgID != ev.OrgID {
+					continue
+				}
 				select {
 				case c.send <- data:
 				default:
