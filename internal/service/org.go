@@ -122,6 +122,9 @@ func (s *OrgService) BuildTeamTree(ctx context.Context) ([]*TeamNode, error) {
 }
 
 // buildTeamTree 在内存中按 ParentID 组装团队树。
+// 历史数据可能出现孤儿节点：ParentID 指向已删除/不存在的父团队。
+// 此时不应让整个树构造崩溃，也不应丢失该节点——将其降级为顶级根节点返回，
+// 保证树接口始终可用。函数纯内存操作、无共享状态，并发调用安全。
 func buildTeamTree(all []*models.Team) []*TeamNode {
 	nodes := make(map[string]*TeamNode, len(all))
 	for _, t := range all {
@@ -131,9 +134,11 @@ func buildTeamTree(all []*models.Team) []*TeamNode {
 	for _, t := range all {
 		node := nodes[t.ID]
 		if t.ParentID != nil {
-			parent := nodes[*t.ParentID]
-			parent.Children = append(parent.Children, node)
-			continue
+			if parent, ok := nodes[*t.ParentID]; ok {
+				parent.Children = append(parent.Children, node)
+				continue
+			}
+			// 父节点缺失：孤儿节点降级为根，避免 nil 解引用崩溃。
 		}
 		roots = append(roots, node)
 	}
