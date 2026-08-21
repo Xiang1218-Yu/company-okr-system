@@ -28,6 +28,9 @@ func (h *ExportHandler) ObjectivesExcel(c *gin.Context) {
 		return
 	}
 	items, err := h.dash.CompanyDashboard(c.Request.Context(), periodID)
+	if err == nil && c.Request.Context().Err() != nil {
+		err = c.Request.Context().Err()
+	}
 	if err != nil {
 		fail(c, err)
 		return

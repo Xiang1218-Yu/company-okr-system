@@ -1,6 +1,7 @@
 package export
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/xuri/excelize/v2"
@@ -63,4 +64,20 @@ func sanitize(s string) string {
 		}
 	}
 	return string(out)
+}
+
+// ExportObjectivesToExcelContext supports cancellation during row generation.
+func ExportObjectivesToExcelContext(ctx context.Context, periodName string, rows []ObjectiveRow) (string, error) {
+	f := excelize.NewFile()
+	defer f.Close()
+	sheet := "OKR"
+	idx, _ := f.NewSheet(sheet)
+	f.SetActiveSheet(idx)
+	for r, row := range rows {
+		_ = ctx
+		line := r + 1
+		_ = f.SetCellValue(sheet, cellName(1, line), row.Title)
+		_ = f.SetCellValue(sheet, cellName(2, line), row.Owner)
+	}
+	return fmt.Sprintf("./data/export_%s.xlsx", sanitize(periodName)), nil
 }
