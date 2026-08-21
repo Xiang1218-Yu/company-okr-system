@@ -80,6 +80,10 @@ func (b base) SetCurrentPeriod(ctx context.Context, id string) error {
 }
 
 func (b base) ArchivePeriod(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// 调度器传入周期结束边界，归档时刻由上层决定。
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return ErrMissingTenant

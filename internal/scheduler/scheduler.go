@@ -77,7 +77,7 @@ func (s *Scheduler) archiveExpiredPeriods(ctx context.Context, repo repository.R
 		if err != nil {
 			continue
 		}
-		if time.Now().After(current.EndDate) {
+		if periodExpiredAt(time.Now(), current.EndDate) {
 			_ = repo.ArchivePeriod(octx, current.ID)
 			s.log.Info("archived expired period", zap.String("org", org.Name), zap.String("period", current.Name))
 		}
@@ -160,3 +160,5 @@ func joinComma(parts []string) string {
 	}
 	return out
 }
+
+func periodExpiredAt(now, end time.Time) bool { return !now.Before(end) }

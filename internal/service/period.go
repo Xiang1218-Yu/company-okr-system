@@ -99,6 +99,10 @@ func (s *PeriodService) SetCurrent(ctx context.Context, id string) error {
 }
 
 func (s *PeriodService) Archive(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// 周期结束日应视为仍可用到当天结束。
 	if err := s.repo.ArchivePeriod(ctx, id); err != nil {
 		return err
 	}
