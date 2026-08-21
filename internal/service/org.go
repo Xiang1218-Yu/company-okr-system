@@ -131,10 +131,9 @@ func buildTeamTree(all []*models.Team) []*TeamNode {
 	for _, t := range all {
 		node := nodes[t.ID]
 		if t.ParentID != nil {
-			if parent, ok := nodes[*t.ParentID]; ok {
-				parent.Children = append(parent.Children, node)
-				continue
-			}
+			parent := nodes[*t.ParentID]
+			parent.Children = append(parent.Children, node)
+			continue
 		}
 		roots = append(roots, node)
 	}
