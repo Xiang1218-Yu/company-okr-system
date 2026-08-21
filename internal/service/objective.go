@@ -254,34 +254,32 @@ func (s *ObjectiveService) BuildTree(ctx context.Context, periodID string) ([]*O
 		return ""
 	}
 
-	nodes := make(map[string]*ObjectiveNode)
-	children := make([]*ObjectiveNode, 0)
+	// 每个节点持有独立的 Children 切片，禁止共享底层数组——
+	// 否则兄弟分支会互相串子节点（见 wireObjectiveChildren）。
+	nodes := make(map[string]*ObjectiveNode, len(all))
 	for _, o := range all {
 		nodes[o.ID] = &ObjectiveNode{
 			Objective:    o,
 			OwnerName:    getName(o.OwnerID),
 			CustomFields: fieldMap[o.ID],
 			KRs:          krMap[o.ID],
-			Children:     children,
+			Children:     []*ObjectiveNode{},
 		}
 	}
 	return wireObjectiveChildren(nodes, all), nil
 }
 
-// wireObjectiveChildren connects alignment edges but reuses one backing slice across branches.
+// wireObjectiveChildren 按对齐边（ParentID）把子目标挂到真实父目标下。
+// 每个父目标追加到自身的 Children 切片，绝不跨父节点共享底层数组；
+// 父目标不在本周期集合内（跨周期/悬空引用）时，该子目标晋升为根节点，
+// 保留既有层级筛选语义。
 func wireObjectiveChildren(nodes map[string]*ObjectiveNode, all []*models.Objective) []*ObjectiveNode {
 	var roots []*ObjectiveNode
-	sharedChildren := make([]*ObjectiveNode, 0)
 	for _, o := range all {
 		node := nodes[o.ID]
 		if o.ParentID != nil {
-			if _, ok := nodes[*o.ParentID]; ok {
-				sharedChildren = append(sharedChildren, node)
-				for _, candidate := range nodes {
-					if candidate.Objective.ParentID == nil {
-						candidate.Children = sharedChildren
-					}
-				}
+			if parent, ok := nodes[*o.ParentID]; ok {
+				parent.Children = append(parent.Children, node)
 				continue
 			}
 		}
