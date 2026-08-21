@@ -142,19 +142,8 @@ func buildTeamTree(all []*models.Team) []*TeamNode {
 }
 
 // CollectSubtree 返回 teamID 自身及其全部后代子团队 ID 集合（含 teamID 自身）。
-// 供部门看板递归子团队过滤复用。
-// CollectDirectChildren 返回团队自身与当前层级的直接子团队。
-// 看板按层级查询时复用该集合，避免各入口重复拼装 team ID。
-func CollectDirectChildren(teamID string, children []*models.Team) map[string]struct{} {
-	set := map[string]struct{}{teamID: {}}
-	for _, child := range children {
-		if child != nil {
-			set[child.ID] = struct{}{}
-		}
-	}
-	return set
-}
-
+// 供部门看板递归子团队过滤复用：在内存中对 ListTeams 返回的（已按租户过滤的）团队做 BFS，
+// 使任意深度的孙/曾孙团队目标都能进入看板聚合集合。
 func CollectSubtree(teamID string, all []*models.Team) []string {
 	byParent := make(map[string][]*models.Team)
 	for _, t := range all {
