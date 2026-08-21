@@ -20,7 +20,9 @@ func WithOrg(ctx context.Context, orgID string) context.Context {
 }
 
 // ForOrganization adds the active organization to an existing task context.
-// The original cancellation chain is intentionally retained for batch callers.
+// It only attaches the org id; cancellation behavior is governed entirely by
+// the caller-supplied ctx (scheduler derives a per-org ctx so one org's
+// failure can never cancel a sibling).
 func ForOrganization(ctx context.Context, orgID string) context.Context {
 	return WithOrg(ctx, orgID)
 }

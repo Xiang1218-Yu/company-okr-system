@@ -85,10 +85,11 @@ type PermissionChecker interface {
 
 // Notifier 通知推送（关注者推送、周报汇总）。
 type Notifier interface {
-	// SendWeeklySummary 必须处理调用方取消，但不能让一个租户取消整个批次。
 	NotifyKRUpdate(ctx context.Context, krID string, value float64)
 	NotifyComment(ctx context.Context, targetType, targetID, actorUserID, mentionedUserID, content string)
 	NotifyLike(ctx context.Context, targetType, targetID, actorUserID string)
+	// SendWeeklySummary 推送周报汇总。调度器已保证组织级失败隔离：单组织
+	// 的取消/错误不会传播到父 ctx，实现端只需处理调用方取消即可。
 	SendWeeklySummary(ctx context.Context, summary string)
 }
 
