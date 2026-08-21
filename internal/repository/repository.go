@@ -11,6 +11,15 @@ import (
 // ErrNotFound 表示请求的记录不存在。各实现统一返回此错误。
 var ErrNotFound = errors.New("record not found")
 
+// NonNilContext keeps repository entry points safe for internal callers that
+// construct an optional context, while preserving cancellation when provided.
+func NonNilContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
 // Repository 数据持久化统一接口。每个子接口负责一种聚合根。
 // 设计目的：数据库可替换（SQLite ↔ PostgreSQL），业务层只依赖接口。
 type Repository interface {
@@ -54,8 +63,9 @@ type TeamRepository interface {
 // OrganizationRepository 组织持久化。
 type OrganizationRepository interface {
 	CreateOrganization(ctx context.Context, o *models.Organization) error
-	ListOrganizations(ctx context.Context) ([]*models.Organization, error)         // org-scoped：返回当前租户组织
-	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error)     // System 旁路：全部组织（调度器）
+	ListOrganizations(ctx context.Context) ([]*models.Organization, error)    // org-scoped：返回当前租户组织
+	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error) // System 旁路：全部组织（调度器）
+	// 调度器会把任务上下文传递给每个租户。
 	GetOrganizationByID(ctx context.Context, id string) (*models.Organization, error)
 	GetOrganizationByDomain(ctx context.Context, domain string) (*models.Organization, error) // 登录/注册按邮箱域名发现租户，全局查询
 }
