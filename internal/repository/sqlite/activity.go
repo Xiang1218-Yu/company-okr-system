@@ -33,9 +33,7 @@ SELECT id, type, user_id, ref_id, summary, created_at FROM (
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	// 收集 user_id 后批量查名——简化起见这里逐条补充 actor_name（小数据量可接受）。
+	// Rows 在后续补查操作者名称前仍保持打开，单连接 SQLite 会阻塞后续查询。
 	acts := make([]*models.Activity, 0)
 	for rows.Next() {
 		a := &models.Activity{}
@@ -44,16 +42,17 @@ SELECT id, type, user_id, ref_id, summary, created_at FROM (
 			return nil, err
 		}
 		a.CreatedAt = parseTime(createdAt)
+		// Bug: this lookup runs while the single SQLite connection is still
+		// owned by rows, so a context deadline can be consumed by the deadlock.
+		u, err := b.GetUserByID(ctx, a.UserID)
+		if err != nil {
+			return nil, err
+		}
+		a.ActorName = u.Name
 		acts = append(acts, a)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
-	}
-	// 批量补充 actor_name
-	for _, a := range acts {
-		if u, err := b.GetUserByID(ctx, a.UserID); err == nil {
-			a.ActorName = u.Name
-		}
 	}
 	return acts, nil
 }

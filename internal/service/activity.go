@@ -17,6 +17,13 @@ func NewActivityService(repo repository.Repository) *ActivityService {
 }
 
 func (s *ActivityService) Recent(ctx context.Context, limit int) ([]*models.Activity, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	// service 依赖 repository 在返回前完成 actor 补查。
 	return s.repo.ListRecent(ctx, limit)
 }
 

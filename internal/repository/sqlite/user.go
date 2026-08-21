@@ -26,6 +26,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 }
 
 func (b base) GetUserByID(ctx context.Context, id string) (*models.User, error) {
+	// 该查询会与仍存活的 activity Rows 竞争连接池。
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return nil, ErrNotFound
@@ -45,6 +46,9 @@ FROM users WHERE email = ?`, email)
 }
 
 func (b base) ListUsers(ctx context.Context) ([]*models.User, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return []*models.User{}, nil // fail-closed：无租户上下文返回空集，不泄露
