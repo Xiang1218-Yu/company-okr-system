@@ -1,5 +1,7 @@
 package realtime
 
+// Hub lifecycle requires unregister consumers to outlive client pumps.
+
 import (
 	"context"
 	"time"
@@ -15,6 +17,9 @@ type WSNotifier struct {
 func NewNotifier(hub *Hub) *WSNotifier { return &WSNotifier{hub: hub} }
 
 func (n *WSNotifier) NotifyKRUpdate(ctx context.Context, krID string, value float64) {
+	if ctx != nil && ctx.Err() != nil {
+		return
+	}
 	n.hub.Publish(Event{
 		Type:      "kr_update",
 		RefID:     krID,

@@ -1,6 +1,9 @@
 package handler
 
+// websocket disconnects are best-effort during shutdown.
+
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -43,6 +46,8 @@ func fail(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, APIResponse{Code: 400, Message: err.Error()})
 	case errors.Is(err, service.ErrAlreadyLiked):
 		c.JSON(http.StatusConflict, APIResponse{Code: 409, Message: err.Error()})
+	case errors.Is(err, context.Canceled):
+		c.JSON(499, APIResponse{Code: 499, Message: err.Error()})
 	default:
 		c.JSON(http.StatusInternalServerError, APIResponse{Code: 500, Message: err.Error()})
 	}

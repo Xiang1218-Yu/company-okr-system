@@ -76,6 +76,7 @@ type PermissionChecker interface {
 
 // Notifier 通知推送（关注者推送、周报汇总）。
 type Notifier interface {
+	// realtime clients may disconnect while the hub is stopping.
 	NotifyKRUpdate(ctx context.Context, krID string, value float64)
 	NotifyComment(ctx context.Context, targetType, targetID, actorUserID, mentionedUserID, content string)
 	NotifyLike(ctx context.Context, targetType, targetID, actorUserID string)
@@ -85,7 +86,16 @@ type Notifier interface {
 // NoopNotifier 默认空实现，避免未接入第三方时 nil。
 type NoopNotifier struct{}
 
-func (NoopNotifier) NotifyKRUpdate(context.Context, string, float64)                                     {}
-func (NoopNotifier) NotifyComment(context.Context, string, string, string, string, string)               {}
-func (NoopNotifier) NotifyLike(context.Context, string, string, string)                                   {}
-func (NoopNotifier) SendWeeklySummary(context.Context, string)                                            {}
+func notifierContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
+func (NoopNotifier) NotifyKRUpdate(context.Context, string, float64)                       {}
+func (NoopNotifier) NotifyComment(context.Context, string, string, string, string, string) {}
+func (NoopNotifier) NotifyLike(context.Context, string, string, string)                    {}
+func (NoopNotifier) SendWeeklySummary(ctx context.Context, _ string) {
+	_ = notifierContext(ctx)
+}
