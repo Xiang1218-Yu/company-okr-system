@@ -62,14 +62,23 @@ func (in *ObjectiveInput) Validate() error {
 	return nil
 }
 
-func (s *ObjectiveService) validateParent(ctx context.Context, parentID *string) error {
+// validateParent 校验父子关系必须落在同一周期内（跨周期父目标不应持久化）。
+//   - parentID 为 nil：顶级目标，放行。
+//   - 父目标不存在或不可见（跨租户）：拒绝。
+//   - 父目标周期 ≠ 当前目标周期：拒绝。
+//
+// 自引用防环在调用方（Create/Update）用目标自身 ID 比对处理，不在此处。
+func (s *ObjectiveService) validateParent(ctx context.Context, periodID string, parentID *string) error {
 	if parentID == nil {
 		return nil
 	}
-	if _, err := s.repo.GetObjectivePeriod(ctx, *parentID); err != nil {
+	parentPeriod, err := s.repo.GetObjectivePeriod(ctx, *parentID)
+	if err != nil {
 		return ErrInvalidObjectiveParent
 	}
-	return nil
+	if parentPeriod != periodID {
+		return ErrInvalidObjectiveParent
+	}
 	return nil
 }
 
@@ -77,7 +86,7 @@ func (s *ObjectiveService) Create(ctx context.Context, in ObjectiveInput, actorU
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.validateParent(ctx, in.ParentID); err != nil {
+	if err := s.validateParent(ctx, in.PeriodID, in.ParentID); err != nil {
 		return nil, err
 	}
 	status := in.Status
@@ -105,7 +114,7 @@ func (s *ObjectiveService) Create(ctx context.Context, in ObjectiveInput, actorU
 		}
 		return r.SetFields(ctx, o.ID, in.CustomFields)
 	}); err != nil {
-		return nil, err
+		return nil, mapObjectiveErr(err)
 	}
 	s.audit.Record(ctx, actorUserID, "create", "objective", o.ID, o.Title)
 	return o, nil
@@ -141,14 +150,19 @@ func (s *ObjectiveService) ListFields(ctx context.Context, id string) (map[strin
 }
 
 func (s *ObjectiveService) Update(ctx context.Context, id string, in ObjectiveInput, actorUserID string) (*models.Objective, error) {
-	if err := s.validateParent(ctx, in.ParentID); err != nil {
-		return nil, err
-	}
 	o, err := s.repo.GetObjective(ctx, id)
 	if err != nil {
 		return nil, mapNotFound(err)
 	}
 	if err := s.ensureCanManage(ctx, o, actorUserID); err != nil {
+		return nil, err
+	}
+	// 自引用（把自己当父）防环：period 不可变，等价把自身设为同周期父目标，拒绝。
+	if in.ParentID != nil && *in.ParentID == id {
+		return nil, ErrInvalidObjectiveParent
+	}
+	// 周期不可变：按目标所属周期校验新父目标，确保仍同周期（跨周期父关系不可持久化）。
+	if err := s.validateParent(ctx, o.PeriodID, in.ParentID); err != nil {
 		return nil, err
 	}
 	if in.Title != "" {
@@ -171,7 +185,7 @@ func (s *ObjectiveService) Update(ctx context.Context, id string, in ObjectiveIn
 		}
 		return r.SetFields(ctx, o.ID, in.CustomFields)
 	}); err != nil {
-		return nil, err
+		return nil, mapObjectiveErr(err)
 	}
 	s.audit.Record(ctx, actorUserID, "update", "objective", o.ID, "")
 	return o, nil
@@ -339,6 +353,18 @@ func (s *ObjectiveService) ReaggregateProgress(ctx context.Context, objectiveID 
 func mapNotFound(err error) error {
 	if errors.Is(err, repository.ErrNotFound) {
 		return ErrNotFound
+	}
+	return err
+}
+
+// mapObjectiveErr 映射仓储层目标写入错误为领域错误：
+//   - ErrCrossPeriodParent（仓储兜底拒绝跨周期父子关系，含父目标不存在/跨租户）→ ErrInvalidObjectiveParent
+//
+// 让 handler 统一按 ErrInvalidObjectiveParent 返回 400，而非泄漏为 500。
+// 注意：当前目标自身不存在不在此处发生（Update 已前置 GetObjective 映射 ErrNotFound）。
+func mapObjectiveErr(err error) error {
+	if errors.Is(err, repository.ErrCrossPeriodParent) {
+		return ErrInvalidObjectiveParent
 	}
 	return err
 }

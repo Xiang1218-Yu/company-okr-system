@@ -41,6 +41,9 @@ func fail(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, APIResponse{Code: 403, Message: err.Error()})
 	case errors.Is(err, service.ErrOrgNotFound):
 		c.JSON(http.StatusBadRequest, APIResponse{Code: 400, Message: err.Error()})
+	case errors.Is(err, service.ErrInvalidObjectiveParent):
+		// 跨周期/不存在/自引用的父目标关系：语义错误而非内部错误，返回 400。
+		c.JSON(http.StatusBadRequest, APIResponse{Code: 400, Message: err.Error()})
 	case errors.Is(err, service.ErrAlreadyLiked):
 		c.JSON(http.StatusConflict, APIResponse{Code: 409, Message: err.Error()})
 	default:

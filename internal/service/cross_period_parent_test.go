@@ -43,8 +43,47 @@ func TestCrossPeriodParentRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.Create(c, ObjectiveInput{PeriodID: p2, ParentID: &parent.ID, OwnerID: u, Title: "C", Weight: 1}, u)
-	if err == nil {
+
+	// 1) Create：跨周期父目标必须被拒。
+	if _, err := svc.Create(c, ObjectiveInput{PeriodID: p2, ParentID: &parent.ID, OwnerID: u, Title: "C", Weight: 1}, u); err == nil {
 		t.Fatal("cross-period parent accepted")
+	}
+
+	// 2) Create：同周期父子关系应正常建立（合法路径不可被误伤）。
+	child, err := svc.Create(c, ObjectiveInput{PeriodID: p1, ParentID: &parent.ID, OwnerID: u, Title: "OK", Weight: 1}, u)
+	if err != nil {
+		t.Fatalf("same-period parent rejected: %v", err)
+	}
+	if child.ParentID == nil || *child.ParentID != parent.ID {
+		t.Fatalf("same-period parent not persisted: %+v", child)
+	}
+
+	// 3) Update：将同周期子目标的父改为另一周期的父目标，必须被拒。
+	if _, err := svc.Update(c, child.ID, ObjectiveInput{PeriodID: p1, ParentID: &parent.ID, OwnerID: u, Title: "OK", Weight: 1, Status: "active"}, u); err != nil {
+		t.Fatalf("update keeping same-period parent failed: %v", err)
+	}
+	otherParent, err := svc.Create(c, ObjectiveInput{PeriodID: p2, OwnerID: u, Title: "P2-root", Weight: 1}, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(c, child.ID, ObjectiveInput{PeriodID: p1, ParentID: &otherParent.ID, OwnerID: u, Title: "OK", Weight: 1, Status: "active"}, u); err == nil {
+		t.Fatal("update to cross-period parent accepted")
+	}
+
+	// 4) Update：自引用（把自己当父）必须被拒。
+	self := child.ID
+	if _, err := svc.Update(c, child.ID, ObjectiveInput{PeriodID: p1, ParentID: &self, OwnerID: u, Title: "OK", Weight: 1, Status: "active"}, u); err == nil {
+		t.Fatal("self-parent accepted")
+	}
+
+	// 5) 仓储层兜底：绕过服务层直接 CreateObjective 写跨周期父目标，仍被拒。
+	leak := &models.Objective{ID: idutil.NewID(), PeriodID: p2, ParentID: &parent.ID, OwnerID: u, Title: "leak", Weight: 1, Status: "active", CreatedAt: now, UpdatedAt: now}
+	if err := r.CreateObjective(c, leak); err == nil {
+		t.Fatal("repo accepted cross-period parent directly")
+	}
+	// 同周期直写应通过。
+	direct := &models.Objective{ID: idutil.NewID(), PeriodID: p1, ParentID: &parent.ID, OwnerID: u, Title: "direct", Weight: 1, Status: "active", CreatedAt: now, UpdatedAt: now}
+	if err := r.CreateObjective(c, direct); err != nil {
+		t.Fatalf("repo rejected same-period parent directly: %v", err)
 	}
 }

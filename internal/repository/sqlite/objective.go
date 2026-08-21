@@ -14,6 +14,9 @@ func (b base) CreateObjective(ctx context.Context, m *models.Objective) error {
 	if org == "" {
 		return ErrMissingTenant
 	}
+	if err := b.assertSamePeriodParent(ctx, m.ID, m.PeriodID, m.ParentID); err != nil {
+		return err
+	}
 	_, err := b.q().ExecContext(ctx, `
 INSERT INTO objectives (id, period_id, parent_id, owner_id, team_id, title, description, weight, status, progress, org_id, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -38,11 +41,33 @@ func (b base) UpdateObjective(ctx context.Context, m *models.Objective) error {
 	if !ok {
 		return ErrMissingTenant
 	}
+	if err := b.assertSamePeriodParent(ctx, m.ID, m.PeriodID, m.ParentID); err != nil {
+		return err
+	}
 	_, err := b.q().ExecContext(ctx, `
 UPDATE objectives SET parent_id=?, owner_id=?, team_id=?, title=?, description=?, weight=?, status=?, progress=?, updated_at=?
 WHERE id = ?`+clause,
 		m.ParentID, m.OwnerID, m.TeamID, m.Title, m.Description, m.Weight, m.Status, m.Progress, time.Now().UTC(), m.ID, bind)
 	return err
+}
+
+// assertSamePeriodParent 仓储层兜底校验：父目标必须与目标同周期、同租户且非自身。
+// parentID 为 nil 放行；父目标不存在（或跨租户不可见）按跨周期处理拒绝。
+func (b base) assertSamePeriodParent(ctx context.Context, id, periodID string, parentID *string) error {
+	if parentID == nil {
+		return nil
+	}
+	if *parentID == id {
+		return ErrCrossPeriodParent
+	}
+	parentPeriod, err := b.GetObjectivePeriod(ctx, *parentID)
+	if err != nil {
+		return ErrCrossPeriodParent
+	}
+	if parentPeriod != periodID {
+		return ErrCrossPeriodParent
+	}
+	return nil
 }
 
 func (b base) DeleteObjective(ctx context.Context, id string) error {
