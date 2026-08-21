@@ -34,7 +34,7 @@ func (s *DashboardService) CompanyDashboard(ctx context.Context, periodID string
 	if err != nil {
 		return nil, err
 	}
-	return s.enrich(ctx, objs), nil
+	return s.enrich(ctx, objs)
 }
 
 // DepartmentDashboard 部门级看板：某团队（含全部子团队）下所有目标。
@@ -60,7 +60,7 @@ func (s *DashboardService) DepartmentDashboard(ctx context.Context, periodID, te
 			}
 		}
 	}
-	return s.enrich(ctx, filtered), nil
+	return s.enrich(ctx, filtered)
 }
 
 // MyDashboard 个人看板：某用户负责的目标。
@@ -75,13 +75,17 @@ func (s *DashboardService) MyDashboard(ctx context.Context, periodID, userID str
 			mine = append(mine, o)
 		}
 	}
-	return s.enrich(ctx, mine), nil
+	return s.enrich(ctx, mine)
 }
 
-func (s *DashboardService) enrich(ctx context.Context, objs []*models.Objective) []DashboardItem {
+// enrich 补充数据（负责人名、KR 数）。贯通取消：逐行检查 ctx，客户端断开后立即返回 ctx.Err()。
+func (s *DashboardService) enrich(ctx context.Context, objs []*models.Objective) ([]DashboardItem, error) {
 	nameCache := make(map[string]string)
 	items := make([]DashboardItem, 0, len(objs))
 	for _, o := range objs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		name, ok := nameCache[o.OwnerID]
 		if !ok {
 			if u, err := s.repo.GetUserByID(ctx, o.OwnerID); err == nil {
@@ -100,5 +104,5 @@ func (s *DashboardService) enrich(ctx context.Context, objs []*models.Objective)
 			KRCount:   krCount,
 		})
 	}
-	return items
+	return items, nil
 }

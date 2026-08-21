@@ -22,15 +22,13 @@ func NewExportHandler(dash *service.DashboardService) *ExportHandler {
 // ObjectivesExcel 流式导出某周期公司目标为 xlsx。
 // GET /export/objectives?period_id=
 func (h *ExportHandler) ObjectivesExcel(c *gin.Context) {
+	ctx := c.Request.Context()
 	periodID := c.Query("period_id")
 	if periodID == "" {
 		bad(c, "period_id required")
 		return
 	}
-	items, err := h.dash.CompanyDashboard(c.Request.Context(), periodID)
-	if err == nil && c.Request.Context().Err() != nil {
-		err = c.Request.Context().Err()
-	}
+	items, err := h.dash.CompanyDashboard(ctx, periodID)
 	if err != nil {
 		fail(c, err)
 		return
@@ -48,6 +46,11 @@ func (h *ExportHandler) ObjectivesExcel(c *gin.Context) {
 		_ = f.SetCellValue(sheet, cell, h)
 	}
 	for r, it := range items {
+		// 文件生成阶段贯通取消：客户端断开后尽快停止写行，不再继续填表与写流。
+		if err := ctx.Err(); err != nil {
+			fail(c, err)
+			return
+		}
 		line := r + 2
 		_ = f.SetCellValue(sheet, cellName(1, line), it.Title)
 		_ = f.SetCellValue(sheet, cellName(2, line), it.OwnerName)
@@ -55,6 +58,11 @@ func (h *ExportHandler) ObjectivesExcel(c *gin.Context) {
 		_ = f.SetCellValue(sheet, cellName(4, line), it.Progress)
 		_ = f.SetCellValue(sheet, cellName(5, line), it.Status)
 		_ = f.SetCellValue(sheet, cellName(6, line), it.KRCount)
+	}
+	// 写流前最后确认未取消。
+	if err := ctx.Err(); err != nil {
+		fail(c, err)
+		return
 	}
 
 	c.Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

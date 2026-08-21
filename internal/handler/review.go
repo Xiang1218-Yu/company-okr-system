@@ -103,8 +103,9 @@ func (h *ReviewHandler) GetByObjective(c *gin.Context) {
 // Export 导出复盘报告为服务端生成的 PDF（纯 Go gopdf）。
 // :id 为 objective_id。若尚未提交评分，渲染一份全“未评”的报告。
 func (h *ReviewHandler) Export(c *gin.Context) {
+	ctx := c.Request.Context()
 	id := c.Param("id")
-	r, err := h.svc.GetByObjective(c.Request.Context(), id)
+	r, err := h.svc.GetByObjective(ctx, id)
 	if err != nil && !errors.Is(err, service.ErrNotFound) {
 		fail(c, err)
 		return
@@ -112,19 +113,29 @@ func (h *ReviewHandler) Export(c *gin.Context) {
 	if r == nil {
 		r = &models.Review{ObjectiveID: id}
 	}
-	o, _ := h.obj.Get(c.Request.Context(), id)
+	// 补充数据阶段贯通取消：客户端断开后尽快停止后续查询与文件生成。
+	if err := ctx.Err(); err != nil {
+		fail(c, err)
+		return
+	}
+	o, _ := h.obj.Get(ctx, id)
 	ownerName := ""
 	if o != nil {
-		if u, err := h.repo.GetUserByID(c.Request.Context(), o.OwnerID); err == nil {
+		if u, err := h.repo.GetUserByID(ctx, o.OwnerID); err == nil {
 			ownerName = u.Name
 		}
 	}
-	krs, _ := h.repo.ListByObjective(c.Request.Context(), id)
+	krs, _ := h.repo.ListByObjective(ctx, id)
 	periodName := ""
 	if o != nil {
-		if p, err := h.repo.GetPeriod(c.Request.Context(), o.PeriodID); err == nil {
+		if p, err := h.repo.GetPeriod(ctx, o.PeriodID); err == nil {
 			periodName = p.Name
 		}
+	}
+	// 文件生成前最后确认未取消，避免客户端已断开仍渲染 PDF。
+	if err := ctx.Err(); err != nil {
+		fail(c, err)
+		return
 	}
 	data, err := export.RenderReviewReportPDF(export.ReviewReport{
 		PeriodName:     periodName,

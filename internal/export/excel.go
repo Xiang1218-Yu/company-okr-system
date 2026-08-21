@@ -66,18 +66,31 @@ func sanitize(s string) string {
 	return string(out)
 }
 
-// ExportObjectivesToExcelContext supports cancellation during row generation.
+// ExportObjectivesToExcelContext 贯通取消上下文：客户端取消后尽快停止行生成与写盘。
+// 在生成首行前、每行之间分别检查 ctx，已取消时返回 ctx.Err() 而不再写文件。
 func ExportObjectivesToExcelContext(ctx context.Context, periodName string, rows []ObjectiveRow) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	f := excelize.NewFile()
 	defer f.Close()
 	sheet := "OKR"
 	idx, _ := f.NewSheet(sheet)
 	f.SetActiveSheet(idx)
 	for r, row := range rows {
-		_ = ctx
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		line := r + 1
 		_ = f.SetCellValue(sheet, cellName(1, line), row.Title)
 		_ = f.SetCellValue(sheet, cellName(2, line), row.Owner)
 	}
-	return fmt.Sprintf("./data/export_%s.xlsx", sanitize(periodName)), nil
+	path := fmt.Sprintf("./data/export_%s.xlsx", sanitize(periodName))
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if err := f.SaveAs(path); err != nil {
+		return "", err
+	}
+	return path, nil
 }
