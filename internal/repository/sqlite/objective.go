@@ -120,13 +120,26 @@ func scanObjectives(rows *sql.Rows) ([]*models.Objective, error) {
 	return out, rows.Err()
 }
 
+func (b base) GetObjectivePeriod(ctx context.Context, id string) (string, error) {
+	clause, bind, ok := orgClause(ctx)
+	if !ok {
+		return "", ErrNotFound
+	}
+	var period string
+	err := b.q().QueryRowContext(ctx, `SELECT period_id FROM objectives WHERE id = ?`+clause, id, bind).Scan(&period)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return period, err
+}
+
 func scanObjective(s scanner) (*models.Objective, error) {
 	o := &models.Objective{}
 	var (
-		parentID    sql.NullString
-		teamID      sql.NullString
-		createdAt   string
-		updatedAt   string
+		parentID  sql.NullString
+		teamID    sql.NullString
+		createdAt string
+		updatedAt string
 	)
 	if err := s.Scan(&o.ID, &o.PeriodID, &parentID, &o.OwnerID, &teamID, &o.Title, &o.Description,
 		&o.Weight, &o.Status, &o.Progress, &createdAt, &updatedAt); err != nil {
