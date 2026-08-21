@@ -13,7 +13,7 @@ import (
 
 // Event 推送给前端的事件结构。
 type Event struct {
-	Type        string    `json:"type"`             // kr_update / comment / like / activity / weekly_summary
+	Type        string    `json:"type"` // kr_update / comment / like / activity / weekly_summary
 	RefID       string    `json:"ref_id"`
 	Value       float64   `json:"value,omitempty"`
 	ActorID     string    `json:"actor_id,omitempty"`
@@ -24,9 +24,9 @@ type Event struct {
 
 // Hub 管理所有 WebSocket 客户端连接，广播事件。单一职责：连接管理与广播。
 type Hub struct {
-	log     *zap.Logger
-	mu      sync.RWMutex
-	clients map[*Client]struct{}
+	log        *zap.Logger
+	mu         sync.RWMutex
+	clients    map[*Client]struct{}
 	register   chan *Client
 	unregister chan *Client
 	broadcast  chan Event
@@ -53,7 +53,7 @@ func (h *Hub) Run(ctx context.Context) {
 			h.mu.Lock()
 			h.clients[c] = struct{}{}
 			h.mu.Unlock()
-			h.log.Info("ws client registered", zap.Int("clients", h.count()))
+			h.log.Info("ws client registered", zap.Int("clients", h.ClientCount()))
 		case c := <-h.unregister:
 			h.mu.Lock()
 			if _, ok := h.clients[c]; ok {
@@ -90,6 +90,13 @@ func (h *Hub) Publish(ev Event) {
 
 func (h *Hub) count() int {
 	return len(h.clients)
+}
+
+// ClientCount returns a consistent snapshot for logs and health checks.
+func (h *Hub) ClientCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.count()
 }
 
 // Client 单个 WebSocket 连接。
@@ -147,6 +154,7 @@ func (c *Client) writePump() {
 	defer func() {
 		ticker.Stop()
 		_ = c.conn.Close()
+		// unregister is sent synchronously; if Hub.Run stopped, disconnect blocks forever.
 	}()
 	for {
 		select {
