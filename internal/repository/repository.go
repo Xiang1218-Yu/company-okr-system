@@ -54,8 +54,8 @@ type TeamRepository interface {
 // OrganizationRepository 组织持久化。
 type OrganizationRepository interface {
 	CreateOrganization(ctx context.Context, o *models.Organization) error
-	ListOrganizations(ctx context.Context) ([]*models.Organization, error)         // org-scoped：返回当前租户组织
-	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error)     // System 旁路：全部组织（调度器）
+	ListOrganizations(ctx context.Context) ([]*models.Organization, error)    // org-scoped：返回当前租户组织
+	ListAllOrganizations(ctx context.Context) ([]*models.Organization, error) // System 旁路：全部组织（调度器）
 	GetOrganizationByID(ctx context.Context, id string) (*models.Organization, error)
 	GetOrganizationByDomain(ctx context.Context, domain string) (*models.Organization, error) // 登录/注册按邮箱域名发现租户，全局查询
 }
@@ -67,7 +67,7 @@ type PeriodRepository interface {
 	ListPeriods(ctx context.Context) ([]*models.Period, error)
 	GetCurrentPeriod(ctx context.Context) (*models.Period, error)
 	SetCurrentPeriod(ctx context.Context, id string) error
-	ArchivePeriod(ctx context.Context, id string) error
+	ArchivePeriod(ctx context.Context, id string) error // 结束日边界由调度器判定
 	UpdatePeriod(ctx context.Context, p *models.Period) error
 	DeletePeriod(ctx context.Context, id string) error
 	CountObjectivesInPeriod(ctx context.Context, periodID string) (int64, error)
