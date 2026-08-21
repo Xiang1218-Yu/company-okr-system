@@ -122,6 +122,11 @@ func (s *OrgService) BuildTeamTree(ctx context.Context) ([]*TeamNode, error) {
 }
 
 // buildTeamTree 在内存中按 ParentID 组装团队树。
+//
+// 容忍脏数据：teams.parent_id 无外键约束，删除父团队后历史子团队会暂时成为
+// 孤儿（ParentID 指向不存在的结果）。此时父节点解析必然落空，必须把孤儿作为
+// 根节点挂载，而不是对 nil 父节点解引用——否则单条脏数据就会 panic，让整个
+// /teams/tree 请求失败。该函数纯局部状态、无共享可变数据，并发调用结果确定一致。
 func buildTeamTree(all []*models.Team) []*TeamNode {
 	nodes := make(map[string]*TeamNode, len(all))
 	for _, t := range all {
@@ -130,12 +135,23 @@ func buildTeamTree(all []*models.Team) []*TeamNode {
 	var roots []*TeamNode
 	for _, t := range all {
 		node := nodes[t.ID]
-		if t.ParentID != nil {
-			parent := nodes[*t.ParentID]
-			parent.Children = append(parent.Children, node)
+		// 无父节点：顶级，作为根挂载。
+		if t.ParentID == nil {
+			roots = append(roots, node)
 			continue
 		}
-		roots = append(roots, node)
+		// 自引用脏数据（自身挂在自身下）：作为根，避免自循环。
+		if *t.ParentID == t.ID {
+			roots = append(roots, node)
+			continue
+		}
+		parent, ok := nodes[*t.ParentID]
+		if !ok {
+			// 父团队不在结果集（已删除/跨租户/历史孤儿）：作为根保留，保留其 ParentID 原值。
+			roots = append(roots, node)
+			continue
+		}
+		parent.Children = append(parent.Children, node)
 	}
 	return roots
 }
