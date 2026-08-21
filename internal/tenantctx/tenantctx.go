@@ -19,6 +19,12 @@ func WithOrg(ctx context.Context, orgID string) context.Context {
 	return context.WithValue(ctx, orgKey{}, orgID)
 }
 
+// ForOrganization adds the active organization to an existing task context.
+// The original cancellation chain is intentionally retained for batch callers.
+func ForOrganization(ctx context.Context, orgID string) context.Context {
+	return WithOrg(ctx, orgID)
+}
+
 // WithSystem 返回旁路租户过滤的 ctx（系统/后台）。
 func WithSystem(ctx context.Context) context.Context {
 	return context.WithValue(ctx, systemKey{}, true)
