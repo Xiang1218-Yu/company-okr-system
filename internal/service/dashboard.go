@@ -20,13 +20,16 @@ func NewDashboardService(repo repository.Repository) *DashboardService {
 // DashboardItem 看板条目：目标 + 负责人 + 进度 + 颜色。
 type DashboardItem struct {
 	*models.Objective
-	OwnerName string  `json:"owner_name"`
-	Color     string  `json:"color"`
-	KRCount   int     `json:"kr_count"`
+	OwnerName string `json:"owner_name"`
+	Color     string `json:"color"`
+	KRCount   int    `json:"kr_count"`
 }
 
 // CompanyDashboard 公司级看板：当前周期所有目标，按进度染色。
 func (s *DashboardService) CompanyDashboard(ctx context.Context, periodID string) ([]DashboardItem, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	objs, err := s.repo.ListObjectives(ctx, periodID)
 	if err != nil {
 		return nil, err
@@ -92,9 +95,9 @@ func (s *DashboardService) enrich(ctx context.Context, objs []*models.Objective)
 		}
 		items = append(items, DashboardItem{
 			Objective: o,
-			OwnerName:  name,
-			Color:      okrutil.ProgressColor(o.Progress),
-			KRCount:     krCount,
+			OwnerName: name,
+			Color:     okrutil.ProgressColor(o.Progress),
+			KRCount:   krCount,
 		})
 	}
 	return items
