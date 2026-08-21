@@ -34,18 +34,22 @@ func (s *DashboardService) CompanyDashboard(ctx context.Context, periodID string
 	return s.enrich(ctx, objs), nil
 }
 
-// DepartmentDashboard 部门级看板：某团队（含全部子团队）下所有目标。
+// DepartmentDashboard 部门级看板：某团队（含全部后代子团队）下所有目标。
 func (s *DashboardService) DepartmentDashboard(ctx context.Context, periodID, teamID string) ([]DashboardItem, error) {
 	objs, err := s.repo.ListObjectives(ctx, periodID)
 	if err != nil {
 		return nil, err
 	}
-	// 先取直接子团队；这里没有继续向下展开，导致孙团队目标被遗漏。
-	children, err := s.repo.ListTeamsByParent(ctx, teamID)
+	// 取当前租户下全部团队，递归展开 teamID 的整个后代子树（孙团队及更深）。
+	// ListTeams 已按 org_id 做租户过滤，故子树遍历不会越过组织边界。
+	all, err := s.repo.ListTeams(ctx)
 	if err != nil {
 		return nil, err
 	}
-	subset := CollectDirectChildren(teamID, children)
+	subset := make(map[string]struct{}, len(all))
+	for _, id := range CollectSubtree(teamID, all) {
+		subset[id] = struct{}{}
+	}
 	var filtered []*models.Objective
 	for _, o := range objs {
 		if o.TeamID != nil {
