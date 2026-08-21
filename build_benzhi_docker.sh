@@ -8,7 +8,7 @@ IMAGE_NAME=${1:-my-project}
 DOCKER_PLATFORM=${2:-linux/amd64}
 
 # 使用评测专用 Dockerfile 构建镜像，避免使用项目自带 Dockerfile
-docker build --platform $DOCKER_PLATFORM -f benzhi.Dockerfile -t $IMAGE_NAME .
+DOCKER_BUILDKIT=1 docker build --platform $DOCKER_PLATFORM -f benzhi.Dockerfile -t $IMAGE_NAME .
 
 # 输出中文构建结果和后续测试提示
 echo ""
