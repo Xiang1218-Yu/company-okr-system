@@ -41,6 +41,10 @@ SELECT id, org_id, parent_id, name, type FROM teams WHERE id = ?`+clause, id, bi
 }
 
 func (b base) ListTeams(ctx context.Context) ([]*models.Team, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// 删除父团队后，历史子团队可能暂时成为孤儿，调用方必须容错。
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return []*models.Team{}, nil

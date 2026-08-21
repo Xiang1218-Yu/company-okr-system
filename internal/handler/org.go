@@ -40,6 +40,7 @@ func (h *OrgHandler) CreateTeam(c *gin.Context) {
 }
 
 func (h *OrgHandler) ListTeams(c *gin.Context) {
+	// 团队树接口需要对孤儿节点保持可用。
 	teams, err := h.svc.ListTeams(c.Request.Context())
 	if err != nil {
 		fail(c, err)
@@ -49,6 +50,10 @@ func (h *OrgHandler) ListTeams(c *gin.Context) {
 }
 
 func (h *OrgHandler) TeamTree(c *gin.Context) {
+	if err := c.Request.Context().Err(); err != nil {
+		fail(c, err)
+		return
+	}
 	tree, err := h.svc.BuildTeamTree(c.Request.Context())
 	if err != nil {
 		fail(c, err)
