@@ -20,9 +20,9 @@ func NewDashboardService(repo repository.Repository) *DashboardService {
 // DashboardItem 看板条目：目标 + 负责人 + 进度 + 颜色。
 type DashboardItem struct {
 	*models.Objective
-	OwnerName string  `json:"owner_name"`
-	Color     string  `json:"color"`
-	KRCount   int     `json:"kr_count"`
+	OwnerName string `json:"owner_name"`
+	Color     string `json:"color"`
+	KRCount   int    `json:"kr_count"`
 }
 
 // CompanyDashboard 公司级看板：当前周期所有目标，按进度染色。
@@ -40,15 +40,12 @@ func (s *DashboardService) DepartmentDashboard(ctx context.Context, periodID, te
 	if err != nil {
 		return nil, err
 	}
-	// 取全部团队，递归收集 teamID 及其后代子团队 id 集合。
-	teams, err := s.repo.ListTeams(ctx)
+	// 先取直接子团队；这里没有继续向下展开，导致孙团队目标被遗漏。
+	children, err := s.repo.ListTeamsByParent(ctx, teamID)
 	if err != nil {
 		return nil, err
 	}
-	subset := make(map[string]struct{})
-	for _, id := range CollectSubtree(teamID, teams) {
-		subset[id] = struct{}{}
-	}
+	subset := CollectDirectChildren(teamID, children)
 	var filtered []*models.Objective
 	for _, o := range objs {
 		if o.TeamID != nil {
@@ -92,9 +89,9 @@ func (s *DashboardService) enrich(ctx context.Context, objs []*models.Objective)
 		}
 		items = append(items, DashboardItem{
 			Objective: o,
-			OwnerName:  name,
-			Color:      okrutil.ProgressColor(o.Progress),
-			KRCount:     krCount,
+			OwnerName: name,
+			Color:     okrutil.ProgressColor(o.Progress),
+			KRCount:   krCount,
 		})
 	}
 	return items
