@@ -39,9 +39,15 @@ func NewRouter(d RouterDeps) *gin.Engine {
 	r.GET("/", func(c *gin.Context) {
 		c.File("./web/index.html")
 	})
-	// WebSocket（公开，但通常前端带 token；这里简单放行）
+	// WebSocket：握手前必须校验会话（cookie 或 Bearer），匿名连接拒绝；
+	// 通过后用解析出的 orgID 注册客户端，保证 Hub 按组织路由事件。
 	r.GET("/ws", func(c *gin.Context) {
-		d.Hub.ServeWS(c.Writer, c.Request, "")
+		p, ok := middleware.ResolveSession(c, d.JWT)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing or invalid session"})
+			return
+		}
+		d.Hub.ServeWS(c.Writer, c.Request, p.OrgID)
 	})
 
 	api := r.Group("/api/v1")

@@ -53,8 +53,9 @@ func (h *Hub) Run(ctx context.Context) {
 		case c := <-h.register:
 			h.mu.Lock()
 			h.clients[c] = struct{}{}
+			n := len(h.clients)
 			h.mu.Unlock()
-			h.log.Info("ws client registered", zap.Int("clients", h.count()))
+			h.log.Info("ws client registered", zap.Int("clients", n))
 		case c := <-h.unregister:
 			h.mu.Lock()
 			if _, ok := h.clients[c]; ok {
@@ -63,12 +64,20 @@ func (h *Hub) Run(ctx context.Context) {
 			}
 			h.mu.Unlock()
 		case ev := <-h.broadcast:
+			// fail-closed：无租户上下文的事件不投递，避免跨租户泄漏。
+			if ev.OrgID == "" {
+				continue
+			}
 			data, err := json.Marshal(ev)
 			if err != nil {
 				continue
 			}
 			h.mu.RLock()
 			for c := range h.clients {
+				// 仅投递给同组织客户端，确保租户隔离。
+				if c.orgID != ev.OrgID {
+					continue
+				}
 				select {
 				case c.send <- data:
 				default:
@@ -80,16 +89,23 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 }
 
-// Publish 发布事件给所有订阅者。
+// Publish 发布事件给同组织订阅者。
+//
+// 租户隔离：事件携带产生它的 OrgID，广播阶段只投递给 orgID 与之一致的
+// 客户端。OrgID 为空的事件（来源上下文缺失）一律不投递——fail-closed，
+// 宁可丢事件也不把跨租户/无主事件广播给任何人。
 func (h *Hub) Publish(ev Event) {
 	select {
 	case h.broadcast <- ev:
 	default:
-		h.log.Warn("broadcast channel full, event dropped")
+		h.log.Warn("broadcast channel full, event dropped",
+			zap.String("org", ev.OrgID), zap.String("type", ev.Type))
 	}
 }
 
 func (h *Hub) count() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 	return len(h.clients)
 }
 

@@ -60,7 +60,9 @@ func (s *Scheduler) sendWeeklySummaries(ctx context.Context, repo repository.Rep
 		octx := tenantctx.WithOrg(ctx, org.ID)
 		summary := s.buildWeeklySummary(octx, repo)
 		if notifier != nil {
-			notifier.SendWeeklySummary(ctx, summary)
+			// 必须用携带组织上下文的 octx 推送，否则通知器取不到租户，
+			// 事件 OrgID 为空会被 Hub fail-closed 丢弃（甚至广播给所有租户）。
+			notifier.SendWeeklySummary(octx, summary)
 			s.log.Info("weekly summary sent", zap.String("org", org.Name), zap.String("summary", summary))
 		}
 	}

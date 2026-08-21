@@ -62,3 +62,40 @@ func assertOnlyOrganizationEvents(t *testing.T, events <-chan []byte, orgID stri
 		}
 	}
 }
+
+// TestHubFailClosedOnMissingTenantContext pins the fail-closed guarantee: an
+// event produced without a tenant context (OrgID empty) must not be delivered
+// to any client, and a client that itself has no organization must not receive
+// any event. This prevents a misrouted/system-context event from leaking to
+// every tenant when the broadcast filter cannot establish a tenant match.
+func TestHubFailClosedOnMissingTenantContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	hub := NewHub(zap.NewNop())
+	clientA := &Client{hub: hub, orgID: "org-a", send: make(chan []byte, 8)}
+	clientNoOrg := &Client{hub: hub, orgID: "", send: make(chan []byte, 8)}
+	hub.clients[clientA] = struct{}{}
+	hub.clients[clientNoOrg] = struct{}{}
+	go hub.Run(ctx)
+
+	notifier := NewNotifier(hub)
+	// Event published with a plain (system) context → no OrgID.
+	notifier.NotifyKRUpdate(context.Background(), "leak-kr", 1)
+
+	// org-a must not receive the untenantable event.
+	select {
+	case raw := <-clientA.send:
+		t.Fatalf("org-a received an event with no tenant context: %s", raw)
+	case <-time.After(200 * time.Millisecond):
+		// expected: nothing delivered
+	}
+	// An untenantable client must not receive org-a events either.
+	notifier.NotifyKRUpdate(tenantctx.WithOrg(ctx, "org-a"), "org-a-kr", 2)
+	select {
+	case raw := <-clientNoOrg.send:
+		t.Fatalf("untenantable client received an event: %s", raw)
+	case <-time.After(200 * time.Millisecond):
+		// expected: nothing delivered
+	}
+}

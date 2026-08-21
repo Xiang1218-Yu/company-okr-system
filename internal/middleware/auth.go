@@ -17,6 +17,10 @@ type ContextKey string
 
 const (
 	CtxUser ContextKey = "user"
+
+	// SessionCookieName 浏览器会话 cookie 名。WebSocket 握手无法自定义请求头，
+	// 前端登录后由服务端写入该 cookie，握手时浏览器自动携带，服务端据此鉴权。
+	SessionCookieName = "okr_session"
 )
 
 // JWTAuth JWT 鉴权中间件。校验 Authorization: Bearer <token>。
@@ -77,6 +81,37 @@ func currentUser(c *gin.Context) (*service.Principal, bool) {
 // CurrentUser 供 handler 使用的公开访问函数。
 func CurrentUser(c *gin.Context) (*service.Principal, bool) {
 	return currentUser(c)
+}
+
+// ResolveSession 从请求中解析会话身份，供无法走 JWTAuth 中间件的端点（如
+// WebSocket 握手）复用。解析顺序：
+//  1. okr_session cookie（浏览器握手自动携带）
+//  2. Authorization: Bearer <token>（程序化客户端）
+//
+// 解析失败返回 (nil, false)，调用方应回 401。成功时把 Principal 与租户
+// 上下文一并注入 gin.Context，保证后续 Hub 按组织路由。
+func ResolveSession(c *gin.Context, jwt service.JWTIssuer) (*service.Principal, bool) {
+	token := ""
+	if cookie, err := c.Cookie(SessionCookieName); err == nil && cookie != "" {
+		token = cookie
+	} else if auth := c.GetHeader("Authorization"); auth != "" {
+		if parts := strings.SplitN(auth, " ", 2); len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
+			token = strings.TrimSpace(parts[1])
+		}
+	}
+	if token == "" {
+		return nil, false
+	}
+	p, err := jwt.Parse(token)
+	if err != nil {
+		return nil, false
+	}
+	principal := &service.Principal{
+		UserID: p.UserID, Email: p.Email, Role: models.Role(p.Role), OrgID: p.OrgID,
+	}
+	c.Set(string(CtxUser), principal)
+	c.Request = c.Request.WithContext(tenantctx.WithOrg(c.Request.Context(), p.OrgID))
+	return principal, true
 }
 
 // ContextWithUser 用于把 user 注入 context（供 service 传递）。

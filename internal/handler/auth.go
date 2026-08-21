@@ -17,6 +17,23 @@ func NewAuthHandler(svc *service.AuthService) *AuthHandler {
 	return &AuthHandler{svc: svc}
 }
 
+// sessionCookieMaxAge 浏览器会话 cookie 有效期，与 JWT 过期对齐。
+const sessionCookieMaxAge = 7 * 24 * 3600
+
+// setSessionCookie 把 token 写入 okr_session cookie。WebSocket 握手无法自定义
+// 请求头，浏览器依赖该 cookie 携带会话；API 请求仍可用 Authorization 头。
+func setSessionCookie(c *gin.Context, token string) {
+	// HttpOnly 阻止 JS 读取，降低 XSS 窃取；SameSite=Lax 允许顶层导航携带。
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     middleware.SessionCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   sessionCookieMaxAge,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
 type registerReq struct {
 	Email      string `json:"email"`
 	Password   string `json:"password"`
@@ -37,6 +54,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	setSessionCookie(c, token)
 	created(c, gin.H{"user": u, "token": token})
 }
 
@@ -56,6 +74,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		fail(c, err)
 		return
 	}
+	setSessionCookie(c, token)
 	ok(c, gin.H{"user": u, "token": token})
 }
 
