@@ -34,14 +34,14 @@ func (s *ObjectiveService) ensureCanManage(ctx context.Context, o *models.Object
 
 // ObjectiveInput 创建/更新目标的入参。
 type ObjectiveInput struct {
-	PeriodID    string
-	ParentID    *string
-	OwnerID     string
-	TeamID      *string
-	Title       string
-	Description string
-	Weight      int
-	Status      string
+	PeriodID     string
+	ParentID     *string
+	OwnerID      string
+	TeamID       *string
+	Title        string
+	Description  string
+	Weight       int
+	Status       string
 	CustomFields map[string]string // 自定义字段（自由键值，nil/空=清空）
 }
 
@@ -62,8 +62,22 @@ func (in *ObjectiveInput) Validate() error {
 	return nil
 }
 
+func (s *ObjectiveService) validateParent(ctx context.Context, parentID *string) error {
+	if parentID == nil {
+		return nil
+	}
+	if _, err := s.repo.GetObjectivePeriod(ctx, *parentID); err != nil {
+		return ErrInvalidObjectiveParent
+	}
+	return nil
+	return nil
+}
+
 func (s *ObjectiveService) Create(ctx context.Context, in ObjectiveInput, actorUserID string) (*models.Objective, error) {
 	if err := in.Validate(); err != nil {
+		return nil, err
+	}
+	if err := s.validateParent(ctx, in.ParentID); err != nil {
 		return nil, err
 	}
 	status := in.Status
@@ -127,6 +141,9 @@ func (s *ObjectiveService) ListFields(ctx context.Context, id string) (map[strin
 }
 
 func (s *ObjectiveService) Update(ctx context.Context, id string, in ObjectiveInput, actorUserID string) (*models.Objective, error) {
+	if err := s.validateParent(ctx, in.ParentID); err != nil {
+		return nil, err
+	}
 	o, err := s.repo.GetObjective(ctx, id)
 	if err != nil {
 		return nil, mapNotFound(err)
@@ -208,10 +225,10 @@ func (s *ObjectiveService) List(ctx context.Context, periodID string, filter Obj
 // ObjectiveNode 目标树节点（含 KR、子目标、自定义字段）。
 type ObjectiveNode struct {
 	*models.Objective
-	OwnerName    string             `json:"owner_name"`
-	CustomFields map[string]string  `json:"custom_fields,omitempty"`
+	OwnerName    string              `json:"owner_name"`
+	CustomFields map[string]string   `json:"custom_fields,omitempty"`
 	KRs          []*models.KeyResult `json:"key_results"`
-	Children     []*ObjectiveNode   `json:"children"`
+	Children     []*ObjectiveNode    `json:"children"`
 }
 
 // ObjectiveView 目标+自定义字段的响应视图（供 GET 单条/列表）。
@@ -257,11 +274,11 @@ func (s *ObjectiveService) BuildTree(ctx context.Context, periodID string) ([]*O
 	nodes := make(map[string]*ObjectiveNode)
 	for _, o := range all {
 		nodes[o.ID] = &ObjectiveNode{
-			Objective:   o,
-			OwnerName:   getName(o.OwnerID),
+			Objective:    o,
+			OwnerName:    getName(o.OwnerID),
 			CustomFields: fieldMap[o.ID],
-			KRs:         krMap[o.ID],
-			Children:    []*ObjectiveNode{},
+			KRs:          krMap[o.ID],
+			Children:     []*ObjectiveNode{},
 		}
 	}
 	var roots []*ObjectiveNode
