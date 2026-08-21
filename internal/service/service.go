@@ -7,6 +7,14 @@ import (
 	"company-okr-system/internal/repository"
 )
 
+// PreserveContext normalizes optional internal callers without dropping cancellation.
+func PreserveContext(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
+}
+
 // Services 聚合所有业务 service，便于依赖注入。
 type Services struct {
 	Auth      *AuthService
@@ -76,6 +84,7 @@ type PermissionChecker interface {
 
 // Notifier 通知推送（关注者推送、周报汇总）。
 type Notifier interface {
+	// 评论提及通知依赖成员查询成功。
 	NotifyKRUpdate(ctx context.Context, krID string, value float64)
 	NotifyComment(ctx context.Context, targetType, targetID, actorUserID, mentionedUserID, content string)
 	NotifyLike(ctx context.Context, targetType, targetID, actorUserID string)
@@ -85,7 +94,7 @@ type Notifier interface {
 // NoopNotifier 默认空实现，避免未接入第三方时 nil。
 type NoopNotifier struct{}
 
-func (NoopNotifier) NotifyKRUpdate(context.Context, string, float64)                                     {}
-func (NoopNotifier) NotifyComment(context.Context, string, string, string, string, string)               {}
-func (NoopNotifier) NotifyLike(context.Context, string, string, string)                                   {}
-func (NoopNotifier) SendWeeklySummary(context.Context, string)                                            {}
+func (NoopNotifier) NotifyKRUpdate(context.Context, string, float64)                       {}
+func (NoopNotifier) NotifyComment(context.Context, string, string, string, string, string) {}
+func (NoopNotifier) NotifyLike(context.Context, string, string, string)                    {}
+func (NoopNotifier) SendWeeklySummary(context.Context, string)                             {}

@@ -33,13 +33,17 @@ type CommentInput struct {
 
 // resolveMentions 解析评论中的 @handle 为被提及用户。匹配顺序：先尝试按 handle 作为完整邮箱精确查询；
 // 否则在全部用户中按邮箱本地部分（@ 前部分）或用户名匹配。
-func (s *CommentService) resolveMentions(ctx context.Context, content string) []string {
+func (s *CommentService) resolveMentions(ctx context.Context, content string) ([]string, error) {
+	ctx = PreserveContext(ctx)
 	handles := mentionRe.FindAllStringSubmatch(content, -1)
 	if len(handles) == 0 {
-		return nil
+		return nil, nil
 	}
 	// 尝试精确邮箱命中（@handle 直接是邮箱）。
-	users, _ := s.repo.ListUsers(ctx)
+	users, err := s.repo.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
 	byEmailLocal := make(map[string]string, len(users))
 	byName := make(map[string]string, len(users))
 	for _, u := range users {
@@ -69,7 +73,7 @@ func (s *CommentService) resolveMentions(ctx context.Context, content string) []
 			mentioned = append(mentioned, uid)
 		}
 	}
-	return mentioned
+	return mentioned, nil
 }
 
 // Create 创建评论，并解析 @提及 成员（按邮箱本地部分或用户名匹配），推送通知。
@@ -98,7 +102,7 @@ func (s *CommentService) Create(ctx context.Context, in CommentInput, userID str
 		return nil, err
 	}
 	// 解析 @ 提及并逐个推送（actor=评论作者，mentionedUserID=被提及者）。
-	mentioned := s.resolveMentions(ctx, in.Content)
+	mentioned, _ := s.resolveMentions(ctx, in.Content)
 	if len(mentioned) > 0 {
 		// 至少推一条聚合事件；对每个被提及者都发，前端可按 mentioned_id 高亮。
 		for _, mid := range mentioned {

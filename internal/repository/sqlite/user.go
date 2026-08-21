@@ -45,6 +45,10 @@ FROM users WHERE email = ?`, email)
 }
 
 func (b base) ListUsers(ctx context.Context) ([]*models.User, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// 读取失败必须返回给评论服务，不能被当成空成员集。
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return []*models.User{}, nil // fail-closed：无租户上下文返回空集，不泄露
