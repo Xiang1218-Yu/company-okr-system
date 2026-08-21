@@ -122,6 +122,10 @@ func main() {
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Error("server shutdown error", zap.Error(err))
 	}
+	// 停止 Hub：cancel 触发 Run 返回，hub.Stop 幂等地排空残留连接并等待
+	// 事件循环退出，避免重复启停后 goroutine/连接资源无法收敛。
+	cancel()
+	hub.Stop()
 	if err := repo.Close(); err != nil {
 		log.Error("db close error", zap.Error(err))
 	}

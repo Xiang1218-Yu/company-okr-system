@@ -30,37 +30,60 @@ type Hub struct {
 	register   chan *Client
 	unregister chan *Client
 	broadcast  chan Event
+
+	stop    chan struct{}  // Stop 关闭它，通知 Run 进入收尾；幂等
+	stopped bool           // mu 保护，标记是否已 Stop
+	wg      sync.WaitGroup // 跟踪 Run 及其衍生 goroutine
 }
 
-// NewHub 创建 Hub。
+// NewHub 创建 Hub 并在后台启动事件循环 goroutine。
+// 事件循环独立于 Run/ctx，仅在 Stop 时退出——这样即使 Hub“停止”
+// （Run 未启动或已返回），unregister/register 仍有消费者，client pump
+// 的注销发送不会永久阻塞（详见 notifier.go 顶部约定）。
 func NewHub(log *zap.Logger) *Hub {
-	return &Hub{
+	h := &Hub{
 		log:        log,
 		clients:    make(map[*Client]struct{}),
 		register:   make(chan *Client, 16),
 		unregister: make(chan *Client, 16),
 		broadcast:  make(chan Event, 256),
+		stop:       make(chan struct{}),
 	}
+	h.wg.Add(1)
+	go h.loop()
+	return h
 }
 
-// Run 启动事件循环。
+// Run 将 ctx 与 Hub 生命周期绑定：ctx 取消时触发 Stop。
+// 事件循环本身由 NewHub 启动，此处不再重复启动。
 func (h *Hub) Run(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-h.stop:
+		return
+	}
+	h.Stop()
+}
+
+// loop 是后台事件循环。退出前排空残留消息并清理现存连接，
+// 保证等待中的 client pump 不会因无人消费 unregister 而永久阻塞。
+func (h *Hub) loop() {
+	defer h.wg.Done()
+	defer h.shutdown()
+
 	for {
 		select {
-		case <-ctx.Done():
+		case <-h.stop:
 			return
 		case c := <-h.register:
 			h.mu.Lock()
 			h.clients[c] = struct{}{}
 			h.mu.Unlock()
-			h.log.Info("ws client registered", zap.Int("clients", h.ClientCount()))
-		case c := <-h.unregister:
-			h.mu.Lock()
-			if _, ok := h.clients[c]; ok {
-				delete(h.clients, c)
-				close(c.send)
+			if h.log != nil {
+				h.log.Info("ws client registered", zap.Int("clients", h.ClientCount()))
 			}
-			h.mu.Unlock()
+		case c := <-h.unregister:
+			h.removeClient(c)
 		case ev := <-h.broadcast:
 			data, err := json.Marshal(ev)
 			if err != nil {
@@ -78,6 +101,76 @@ func (h *Hub) Run(ctx context.Context) {
 		}
 	}
 }
+
+// removeClient 从集合中移除客户端并关闭其 send 通道（仅一次）。
+func (h *Hub) removeClient(c *Client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.clients[c]; ok {
+		delete(h.clients, c)
+		close(c.send)
+	}
+}
+
+// shutdown 在 Run 退出后清理：排空三个通道并强制断开所有现存连接。
+// 这样即使 client pump 在 Hub 停止后才执行 unregister <- c，发送也不会永久阻塞。
+func (h *Hub) shutdown() {
+	// 排空未处理完的注册请求（这些连接尚未进入 clients，需补发注销以释放 pump）
+drainRegister:
+	for {
+		select {
+		case c := <-h.register:
+			// 直接关闭未登记的客户端，触发其 pump 退出
+			close(c.send)
+			_ = c.conn.Close()
+		default:
+			break drainRegister
+		}
+	}
+	// 排空未处理完的注销请求
+drainUnregister:
+	for {
+		select {
+		case c := <-h.unregister:
+			h.removeClient(c)
+		default:
+			break drainUnregister
+		}
+	}
+	// 丢弃残留广播事件
+drainBroadcast:
+	for {
+		select {
+		case <-h.broadcast:
+		default:
+			break drainBroadcast
+		}
+	}
+	// 强制断开所有现存客户端，唤醒等待中的 readPump/writePump
+	h.mu.Lock()
+	for c := range h.clients {
+		delete(h.clients, c)
+		close(c.send)
+		_ = c.conn.Close()
+	}
+	h.mu.Unlock()
+}
+
+// Stop 触发 Hub 停止。幂等：可安全多次调用。会等待 Run 收尾返回。
+func (h *Hub) Stop() {
+	h.mu.Lock()
+	if h.stopped {
+		h.mu.Unlock()
+		return
+	}
+	h.stopped = true
+	close(h.stop)
+	h.mu.Unlock()
+	h.wg.Wait()
+}
+
+// isStopped 返回 Hub 是否已停止（调用方持 mu 读取）。
+func (h *Hub) isStopped() bool { return h.stopped }
 
 // Publish 发布事件给所有订阅者。
 func (h *Hub) Publish(ev Event) {
@@ -128,15 +221,42 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := &Client{hub: h, conn: conn, send: make(chan []byte, bufSize)}
-	h.register <- c
 
-	go c.writePump()
-	go c.readPump()
+	// 注册采用非阻塞发送：Hub 已停止时直接丢弃新连接，避免永久阻塞。
+	h.mu.RLock()
+	stopped := h.isStopped()
+	h.mu.RUnlock()
+	if stopped {
+		_ = conn.Close()
+		return
+	}
+	select {
+	case h.register <- c:
+		go c.writePump()
+		go c.readPump()
+	default:
+		// register 缓冲已满（极少见），拒绝该连接，由前端重连
+		h.log.Warn("ws register channel full, rejecting client")
+		_ = conn.Close()
+	}
 }
 
 func (c *Client) readPump() {
 	defer func() {
-		c.hub.unregister <- c
+		// 注销采用非阻塞发送：Hub 停止后无人消费 unregister，
+		// 若同步发送将永久阻塞。这里丢弃即可——Hub 关停时已统一清理。
+		c.hub.mu.RLock()
+		stopped := c.hub.isStopped()
+		c.hub.mu.RUnlock()
+		if stopped {
+			_ = c.conn.Close()
+			return
+		}
+		select {
+		case c.hub.unregister <- c:
+		default:
+			// unregister 缓冲已满，放弃注销；Hub 收尾时会兜底清理
+		}
 		_ = c.conn.Close()
 	}()
 	c.conn.SetReadLimit(4096)
@@ -154,7 +274,7 @@ func (c *Client) writePump() {
 	defer func() {
 		ticker.Stop()
 		_ = c.conn.Close()
-		// unregister is sent synchronously; if Hub.Run stopped, disconnect blocks forever.
+		// 不在此注销：readPump 负责该客户端的 unregister。
 	}()
 	for {
 		select {
