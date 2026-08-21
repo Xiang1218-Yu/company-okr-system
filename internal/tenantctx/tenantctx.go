@@ -19,10 +19,18 @@ func WithOrg(ctx context.Context, orgID string) context.Context {
 	return context.WithValue(ctx, orgKey{}, orgID)
 }
 
-// ForOrganization adds the active organization to an existing task context.
-// The original cancellation chain is intentionally retained for batch callers.
+// ForOrganization derives a tenant context for a single organization from a
+// batch/scheduler context. The derived context carries the orgID and the
+// parent's values but is detached from the parent's cancellation chain, so a
+// cancel/failure inside one organization cannot short-circuit its siblings in
+// the same batch. Only the scheduler's own top-level cancellation stops the
+// whole batch — each tenant observes that via a fresh check, never through a
+// shared cancellation channel.
 func ForOrganization(ctx context.Context, orgID string) context.Context {
-	return WithOrg(ctx, orgID)
+	if ctx == nil {
+		return WithOrg(context.Background(), orgID)
+	}
+	return WithOrg(context.WithoutCancel(ctx), orgID)
 }
 
 // WithSystem 返回旁路租户过滤的 ctx（系统/后台）。

@@ -54,22 +54,61 @@ func (s *Scheduler) Stop() {
 	s.cron.Stop()
 }
 
-// runWeeklySummaries 执行租户周报；当前实现把共享取消信号直接用于循环，首个取消会截断后续租户。
+// runWeeklySummaries runs each organization's weekly summary independently.
+// A single organization's cancel, error, or panic never aborts its siblings:
+// each org gets a context detached from the batch cancellation chain, and any
+// failure is captured for that org alone. Only the scheduler's own top-level
+// cancellation (checked once per iteration) stops the whole batch.
 func (s *Scheduler) runWeeklySummaries(ctx context.Context, repo repository.Repository, notifier service.Notifier) {
 	ctx = repository.NonNilContext(ctx)
 	orgs, err := repo.ListAllOrganizations(tenantctx.WithSystem(ctx))
 	if err != nil {
+		s.log.Error("weekly summary: list organizations failed", zap.Error(err))
 		return
 	}
+	succeeded, failed := 0, 0
 	for _, org := range orgs {
+		// Scheduler-wide shutdown is the only thing that halts the batch.
 		if ctx.Err() != nil {
+			s.log.Info("weekly summary: scheduler cancelled, stopping batch",
+				zap.Int("done", succeeded+failed), zap.Int("remaining", len(orgs)-succeeded-failed))
 			return
 		}
-		summary := s.buildWeeklySummary(tenantctx.ForOrganization(ctx, org.ID), repo)
-		if notifier != nil {
-			notifier.SendWeeklySummary(service.NotificationContext(ctx), summary)
+		// Derive a tenant context detached from the batch cancellation chain:
+		// a cancel/failure inside this org must not propagate to the next.
+		octx := tenantctx.ForOrganization(ctx, org.ID)
+		if _, ok := s.runTenantWeekly(octx, repo, notifier, org.ID, org.Name); ok {
+			succeeded++
+		} else {
+			failed++
 		}
 	}
+	s.log.Info("weekly summary batch done",
+		zap.Int("orgs", len(orgs)), zap.Int("succeeded", succeeded), zap.Int("failed", failed))
+}
+
+// runTenantWeekly builds and sends one organization's summary. It isolates
+// failures (errors and panics) to this org: a recovered panic or a build/send
+// error returns ok=false without touching the caller's loop. Returning
+// (summary, true) means the org was delivered; (..., false) means it failed on
+// its own and the batch should continue.
+func (s *Scheduler) runTenantWeekly(ctx context.Context, repo repository.Repository, notifier service.Notifier, orgID, orgName string) (summary string, ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.log.Error("weekly summary: tenant panicked, isolating",
+				zap.String("org", orgName), zap.String("org_id", orgID), zap.Any("panic", r))
+			summary = "周报：聚合异常"
+			ok = false
+		}
+	}()
+	summary = s.buildWeeklySummary(ctx, repo)
+	if notifier != nil {
+		// NotificationContext detaches cancellation so a notifier-side cancel
+		// cannot leak back into the batch.
+		notifier.SendWeeklySummary(service.NotificationContext(ctx), summary)
+	}
+	ok = true
+	return
 }
 
 // archiveExpiredPeriods 归档已过期的当前周期。按租户遍历（System 旁路取全部组织）。

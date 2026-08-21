@@ -7,13 +7,15 @@ import (
 	"company-okr-system/internal/repository"
 )
 
-// NotificationContext centralizes the context passed to notification ports.
-// It intentionally retains cancellation so callers can decide batch semantics.
+// NotificationContext derives the context handed to notification ports. It
+// detaches cancellation so a recipient (e.g. a notifier that cancels on send
+// failure) cannot propagate that cancel back into the scheduler batch loop —
+// one organization's notification must not be able to abort its siblings.
 func NotificationContext(ctx context.Context) context.Context {
 	if ctx == nil {
 		return context.Background()
 	}
-	return ctx
+	return context.WithoutCancel(ctx)
 }
 
 // Services 聚合所有业务 service，便于依赖注入。
@@ -85,7 +87,9 @@ type PermissionChecker interface {
 
 // Notifier 通知推送（关注者推送、周报汇总）。
 type Notifier interface {
-	// SendWeeklySummary 必须处理调用方取消，但不能让一个租户取消整个批次。
+	// SendWeeklySummary receives a context already detached from the batch
+	// cancellation chain, so a cancel inside one organization's send cannot
+	// propagate to its siblings in the scheduler batch.
 	NotifyKRUpdate(ctx context.Context, krID string, value float64)
 	NotifyComment(ctx context.Context, targetType, targetID, actorUserID, mentionedUserID, content string)
 	NotifyLike(ctx context.Context, targetType, targetID, actorUserID string)
