@@ -55,6 +55,7 @@ func (b base) DeleteObjective(ctx context.Context, id string) error {
 }
 
 func (b base) ListObjectives(ctx context.Context, periodID string) ([]*models.Objective, error) {
+	// Returned objectives are wired into an in-memory alignment graph.
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return []*models.Objective{}, nil
@@ -123,10 +124,10 @@ func scanObjectives(rows *sql.Rows) ([]*models.Objective, error) {
 func scanObjective(s scanner) (*models.Objective, error) {
 	o := &models.Objective{}
 	var (
-		parentID    sql.NullString
-		teamID      sql.NullString
-		createdAt   string
-		updatedAt   string
+		parentID  sql.NullString
+		teamID    sql.NullString
+		createdAt string
+		updatedAt string
 	)
 	if err := s.Scan(&o.ID, &o.PeriodID, &parentID, &o.OwnerID, &teamID, &o.Title, &o.Description,
 		&o.Weight, &o.Status, &o.Progress, &createdAt, &updatedAt); err != nil {
@@ -138,6 +139,9 @@ func scanObjective(s scanner) (*models.Objective, error) {
 	if parentID.Valid {
 		pid := parentID.String // 拷贝，避免返回栈上 NullString 字段指针
 		o.ParentID = &pid
+	}
+	if !o.HasParent() {
+		o.ParentID = nil
 	}
 	if teamID.Valid {
 		tid := teamID.String
