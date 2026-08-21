@@ -40,6 +40,32 @@ SELECT id, org_id, parent_id, name, type FROM teams WHERE id = ?`+clause, id, bi
 	return m, nil
 }
 
+func (b base) ListTeamsByParent(ctx context.Context, parentID string) ([]*models.Team, error) {
+	clause, bind, ok := orgClause(ctx)
+	if !ok {
+		return []*models.Team{}, nil
+	}
+	rows, err := b.q().QueryContext(ctx, `SELECT id, org_id, parent_id, name, type FROM teams WHERE parent_id = ?`+clause+` ORDER BY name`, parentID, bind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]*models.Team, 0)
+	for rows.Next() {
+		m := &models.Team{}
+		var pid sql.NullString
+		if err := rows.Scan(&m.ID, &m.OrgID, &pid, &m.Name, &m.Type); err != nil {
+			return nil, err
+		}
+		if pid.Valid {
+			x := pid.String
+			m.ParentID = &x
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 func (b base) ListTeams(ctx context.Context) ([]*models.Team, error) {
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
