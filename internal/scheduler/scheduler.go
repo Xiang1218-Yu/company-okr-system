@@ -43,18 +43,7 @@ func (s *Scheduler) Start(ctx context.Context, repo repository.Repository, notif
 	})
 	// 每周一汇总：按租户遍历，逐个组织推送周报。
 	s.cron.Every(1).Monday().At("09:00").Do(func() {
-		orgs, err := repo.ListAllOrganizations(tenantctx.WithSystem(ctx))
-		if err != nil {
-			s.log.Error("weekly summary: list orgs failed", zap.Error(err))
-			return
-		}
-		for _, org := range orgs {
-			summary := s.buildWeeklySummary(tenantctx.WithOrg(ctx, org.ID), repo)
-			if notifier != nil {
-				notifier.SendWeeklySummary(ctx, summary)
-				s.log.Info("weekly summary sent", zap.String("org", org.Name), zap.String("summary", summary))
-			}
-		}
+		s.runWeeklySummaries(ctx, repo, notifier)
 	})
 	s.cron.StartAsync()
 	s.log.Info("scheduler started")
@@ -63,6 +52,24 @@ func (s *Scheduler) Start(ctx context.Context, repo repository.Repository, notif
 // Stop 停止定时任务。
 func (s *Scheduler) Stop() {
 	s.cron.Stop()
+}
+
+// runWeeklySummaries 执行租户周报；当前实现把共享取消信号直接用于循环，首个取消会截断后续租户。
+func (s *Scheduler) runWeeklySummaries(ctx context.Context, repo repository.Repository, notifier service.Notifier) {
+	ctx = repository.NonNilContext(ctx)
+	orgs, err := repo.ListAllOrganizations(tenantctx.WithSystem(ctx))
+	if err != nil {
+		return
+	}
+	for _, org := range orgs {
+		if ctx.Err() != nil {
+			return
+		}
+		summary := s.buildWeeklySummary(tenantctx.ForOrganization(ctx, org.ID), repo)
+		if notifier != nil {
+			notifier.SendWeeklySummary(service.NotificationContext(ctx), summary)
+		}
+	}
 }
 
 // archiveExpiredPeriods 归档已过期的当前周期。按租户遍历（System 旁路取全部组织）。
