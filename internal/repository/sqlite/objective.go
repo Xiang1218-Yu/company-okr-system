@@ -7,12 +7,16 @@ import (
 	"time"
 
 	"company-okr-system/internal/models"
+	"company-okr-system/internal/repository"
 )
 
 func (b base) CreateObjective(ctx context.Context, m *models.Objective) error {
 	org := orgFromCtx(ctx)
 	if org == "" {
 		return ErrMissingTenant
+	}
+	if err := checkParentSamePeriod(ctx, b, m.ParentID, m.PeriodID); err != nil {
+		return err
 	}
 	_, err := b.q().ExecContext(ctx, `
 INSERT INTO objectives (id, period_id, parent_id, owner_id, team_id, title, description, weight, status, progress, org_id, created_at, updated_at)
@@ -37,6 +41,9 @@ func (b base) UpdateObjective(ctx context.Context, m *models.Objective) error {
 	clause, bind, ok := orgClause(ctx)
 	if !ok {
 		return ErrMissingTenant
+	}
+	if err := checkParentSamePeriod(ctx, b, m.ParentID, m.PeriodID); err != nil {
+		return err
 	}
 	_, err := b.q().ExecContext(ctx, `
 UPDATE objectives SET parent_id=?, owner_id=?, team_id=?, title=?, description=?, weight=?, status=?, progress=?, updated_at=?
@@ -131,6 +138,26 @@ func (b base) GetObjectivePeriod(ctx context.Context, id string) (string, error)
 		return "", ErrNotFound
 	}
 	return period, err
+}
+
+// checkParentSamePeriod 写入前最后防线：父目标存在时其周期必须等于子目标周期。
+// 业务层已校验，此处兜底防止其他调用路径绕过校验写入跨周期关系。
+func checkParentSamePeriod(ctx context.Context, b base, parentID *string, childPeriodID string) error {
+	if parentID == nil {
+		return nil
+	}
+	parentPeriod, err := b.GetObjectivePeriod(ctx, *parentID)
+	if err != nil {
+		// 父目标不存在（或缺租户上下文）：交由外键/调用方处理，不在此伪造 period。
+		if errors.Is(err, repository.ErrNotFound) {
+			return repository.ErrInvalidObjectiveParent
+		}
+		return err
+	}
+	if parentPeriod != childPeriodID {
+		return repository.ErrCrossPeriodParent
+	}
+	return nil
 }
 
 func scanObjective(s scanner) (*models.Objective, error) {

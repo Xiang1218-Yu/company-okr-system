@@ -11,4 +11,6 @@ var (
 	// ErrOrgNotFound 注册时邮箱域名未匹配到组织。
 	ErrOrgNotFound            = errors.New("no organization matches the email domain")
 	ErrInvalidObjectiveParent = errors.New("invalid objective parent")
+	// ErrCrossPeriodParent 目标的父目标属于另一周期，违反单周期对齐树约束。
+	ErrCrossPeriodParent = errors.New("parent objective must be in the same period")
 )

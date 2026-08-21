@@ -62,14 +62,19 @@ func (in *ObjectiveInput) Validate() error {
 	return nil
 }
 
-func (s *ObjectiveService) validateParent(ctx context.Context, parentID *string) error {
+// validateParent 校验父目标存在且与子目标属于同一周期。
+// 跨周期父子关系（如 Q2 目标挂在 Q1 目标下）会破坏单周期目标树，必须拒绝。
+func (s *ObjectiveService) validateParent(ctx context.Context, parentID *string, childPeriodID string) error {
 	if parentID == nil {
 		return nil
 	}
-	if _, err := s.repo.GetObjectivePeriod(ctx, *parentID); err != nil {
+	parentPeriod, err := s.repo.GetObjectivePeriod(ctx, *parentID)
+	if err != nil {
 		return ErrInvalidObjectiveParent
 	}
-	return nil
+	if parentPeriod != childPeriodID {
+		return ErrCrossPeriodParent
+	}
 	return nil
 }
 
@@ -77,7 +82,7 @@ func (s *ObjectiveService) Create(ctx context.Context, in ObjectiveInput, actorU
 	if err := in.Validate(); err != nil {
 		return nil, err
 	}
-	if err := s.validateParent(ctx, in.ParentID); err != nil {
+	if err := s.validateParent(ctx, in.ParentID, in.PeriodID); err != nil {
 		return nil, err
 	}
 	status := in.Status
@@ -105,7 +110,7 @@ func (s *ObjectiveService) Create(ctx context.Context, in ObjectiveInput, actorU
 		}
 		return r.SetFields(ctx, o.ID, in.CustomFields)
 	}); err != nil {
-		return nil, err
+		return nil, mapNotFound(err)
 	}
 	s.audit.Record(ctx, actorUserID, "create", "objective", o.ID, o.Title)
 	return o, nil
@@ -141,12 +146,13 @@ func (s *ObjectiveService) ListFields(ctx context.Context, id string) (map[strin
 }
 
 func (s *ObjectiveService) Update(ctx context.Context, id string, in ObjectiveInput, actorUserID string) (*models.Objective, error) {
-	if err := s.validateParent(ctx, in.ParentID); err != nil {
-		return nil, err
-	}
 	o, err := s.repo.GetObjective(ctx, id)
 	if err != nil {
 		return nil, mapNotFound(err)
+	}
+	// 目标周期不可变：以既存目标的 PeriodID 校验父目标必须同周期。
+	if err := s.validateParent(ctx, in.ParentID, o.PeriodID); err != nil {
+		return nil, err
 	}
 	if err := s.ensureCanManage(ctx, o, actorUserID); err != nil {
 		return nil, err
@@ -171,7 +177,7 @@ func (s *ObjectiveService) Update(ctx context.Context, id string, in ObjectiveIn
 		}
 		return r.SetFields(ctx, o.ID, in.CustomFields)
 	}); err != nil {
-		return nil, err
+		return nil, mapNotFound(err)
 	}
 	s.audit.Record(ctx, actorUserID, "update", "objective", o.ID, "")
 	return o, nil
@@ -337,8 +343,13 @@ func (s *ObjectiveService) ReaggregateProgress(ctx context.Context, objectiveID 
 }
 
 func mapNotFound(err error) error {
-	if errors.Is(err, repository.ErrNotFound) {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
 		return ErrNotFound
+	case errors.Is(err, repository.ErrInvalidObjectiveParent):
+		return ErrInvalidObjectiveParent
+	case errors.Is(err, repository.ErrCrossPeriodParent):
+		return ErrCrossPeriodParent
 	}
 	return err
 }

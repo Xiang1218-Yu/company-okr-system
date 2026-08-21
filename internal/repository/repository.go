@@ -11,6 +11,13 @@ import (
 // ErrNotFound 表示请求的记录不存在。各实现统一返回此错误。
 var ErrNotFound = errors.New("record not found")
 
+// ErrInvalidObjectiveParent 表示目标的父目标引用无效（缺失或不存在）。
+var ErrInvalidObjectiveParent = errors.New("invalid objective parent")
+
+// ErrCrossPeriodParent 表示目标试图挂载到不同周期的父目标下。
+// 持久化层（SQLite）在写入时以此为最后防线，业务层映射为 service.ErrCrossPeriodParent。
+var ErrCrossPeriodParent = errors.New("parent objective must be in the same period")
+
 // Repository 数据持久化统一接口。每个子接口负责一种聚合根。
 // 设计目的：数据库可替换（SQLite ↔ PostgreSQL），业务层只依赖接口。
 type Repository interface {
